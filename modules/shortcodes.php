@@ -10,6 +10,9 @@ function ccpuz_shortcode_handler( $atts, $content = null ) {
     $js_url = get_post_meta( $post->ID, 'js_url', true );
     $js_run = get_post_meta( $post->ID, 'js_run', true );
     }
-   $out =  '<script src="'. $js_url . '"></script>' .$js_run.'<div id="CrosswordCompilerPuz"></div>';	
+
+    $out = '';
+
+   $out .=  '<script src="'. $js_url . '"></script>' .$js_run.'<div id="CrosswordCompilerPuz"></div>';	
 	return $out;
 }

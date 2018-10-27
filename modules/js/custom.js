@@ -1,0 +1,26 @@
+(function($) {
+	var scale = 1;
+	$(document).ready(function(){
+		parser = new DOMParser();
+		xmlDoc = typeof CrosswordPuzzleData != 'undefined' ? parser.parseFromString(CrosswordPuzzleData, 'text/xml') : null;
+		if( $(xmlDoc.getElementsByTagName('word-search')[0]).length ) {
+			// Word Search found
+		} else {
+			setTimeout(function(){
+				
+				if( $('#CrosswordCompilerPuz').width() > $('#CrosswordCompilerPuz').parent().width()){
+					scale = $('#CrosswordCompilerPuz').parent().width() / $('#CrosswordCompilerPuz').width();
+					var width = $('#CrosswordCompilerPuz').width() * scale;
+					var height = $('#CrosswordCompilerPuz').height() * scale;
+					$('#CrosswordCompilerPuz').css({
+						'transform': 'scale('+scale+')',
+						'-webkit-transform': 'scale('+scale+')',
+						'-ms-transform': 'scale('+scale+')'
+					});
+					$( "#CrosswordCompilerPuz" ).wrap( "<div style='height:"+height+"px'></div>" );
+				}
+				
+			}, 500);
+		}	
+	});
+})( jQuery );

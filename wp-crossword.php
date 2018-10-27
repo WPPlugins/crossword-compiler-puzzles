@@ -1,9 +1,9 @@
 <?php
 /*
 Plugin Name: Crossword Compiler Puzzles
-Plugin URI: http://www.crossword-compiler.com/wordpress.html
+Plugin URI: https://www.crossword-compiler.com/wordpress.html
 Description: Add interactive puzzles to your pages, taking content from existing crossword.info web page or uploading from files produced by Crossword Compiler.
-Version: 2.0
+Version: 3.0
 Author: WordWeb Software
 */
 

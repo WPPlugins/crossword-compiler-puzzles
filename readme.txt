@@ -3,7 +3,7 @@ Contributors: wordwebsoftware
 Donate link: http://www.wordwebsoftware.com/
 Tags: puzzle,crossword,sudoku,wordsearch
 Requires at least: 3.6.0
-Tested up to: 4.9.2
+Tested up to: 5.0
 Stable tag: trunk
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
@@ -40,8 +40,12 @@ The latest applet file is used from crossword.info (updated automatically).
 
 1. Insert shortcode into pages and posts in a few clicks. The [crossword] shortcode is used for the puzzle you upload.
 2. The puzzle is displayed in your post
+3. In WordPress 5 and higher add a crosword block to insert the puzzle
 
 == Changelog ==
+
+= 3.0 =
+* Support for crossword block in WordPress 5 with Gutenberg blocks. Compatibility fixes.
 
 = 2.0 =
 * Fixes for latest WordPress/Php changes

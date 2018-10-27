@@ -3,18 +3,18 @@ global $post;
 add_action( 'add_meta_boxes', 'ccpuz_add_custom_box' );
 function ccpuz_add_custom_box() {
 	global $current_user;
-		add_meta_box(
-			'ccpuz_add_crossword',
-			__( 'Add Crossword', 'db_domain' ),
-			'ccpuz_add_crossword',
-			'post' , 'advanced', 'high'
-		);		
-		add_meta_box(
-			'ccpuz_add_crossword',
-			__( 'Add Crossword', 'db_domain' ),
-			'ccpuz_add_crossword',
-			'page' , 'advanced', 'high'
-		);	
+		// add_meta_box(
+		// 	'ccpuz_add_crossword',
+		// 	__( 'Add Crossword', 'db_domain' ),
+		// 	'ccpuz_add_crossword',
+		// 	'post' , 'advanced', 'high'
+		// );		
+		// add_meta_box(
+		// 	'ccpuz_add_crossword',
+		// 	__( 'Add Crossword', 'db_domain' ),
+		// 	'ccpuz_add_crossword',
+		// 	'page' , 'advanced', 'high'
+		// );	
 }
 
 function ccpuz_add_crossword(){
@@ -137,7 +137,7 @@ global $current_user;
 	  }
 		if( isset($_POST['crossword_method']) && $_POST['crossword_method'] == 'url' ){
 				if( $_POST['ccpuz_url_upload_field'] ){
-				if( substr_count( $_POST['ccpuz_url_upload_field'], 'crossword.info' ) > 0 ){
+                                if (preg_match('#(crossword|crossword\-puzzle|crosswordpuzzle|crucigrama|cruciverb|karebulmaca|kruiswoordraadsel|motscroise|palavrascruzadas|pussel).info#', $_POST['ccpuz_url_upload_field'])){
 					//var_dump(file_get_contents( $_POST['ccpuz_file_upload_field'] ));
 					$response = wp_remote_get( $_POST['ccpuz_url_upload_field'] );
                     $file_source= wp_remote_retrieve_body($response);
@@ -179,7 +179,7 @@ global $current_user;
 					}
 				}
 			
-			if( !$url  && !get_post_meta( $post_id, 'ccpuz_url_upload_field', true ) && $should_be == 1 ){
+			if( !isset($url)  && !get_post_meta( $post_id, 'ccpuz_url_upload_field', true ) && $should_be == 1 ){
 				wp_die('Oops, something wrong: must give full crossword.info puzzle URL.', '<strong>Error</strong>: Something went wrong.');
 			}
      		

@@ -1,3 +1,4 @@
+vex.defaultOptions.className = 'vex-theme-os';
 jQuery(document).ready(function($){
 
   $('#crossword_method').change(function(){
