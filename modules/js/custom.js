@@ -3,10 +3,10 @@
 	$(document).ready(function(){
 		parser = new DOMParser();
 		xmlDoc = typeof CrosswordPuzzleData != 'undefined' ? parser.parseFromString(CrosswordPuzzleData, 'text/xml') : null;
-		if( $(xmlDoc.getElementsByTagName('word-search')[0]).length ) {
-			// Word Search found
-		} else {
-			setTimeout(function(){
+		if(xmlDoc && !$(xmlDoc.getElementsByTagName('word-search')[0]).length ) {
+		
+                // No word search found			
+                setTimeout(function(){
 				
 				if( $('#CrosswordCompilerPuz').width() > $('#CrosswordCompilerPuz').parent().width()){
 					scale = $('#CrosswordCompilerPuz').parent().width() / $('#CrosswordCompilerPuz').width();
