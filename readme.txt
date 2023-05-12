@@ -3,8 +3,8 @@ Contributors: wordwebsoftware
 Donate link: https://www.wordwebsoftware.com/
 Tags: puzzle,crossword,sudoku,wordsearch
 Requires at least: 3.6.0
-Tested up to: 6.1
-Stable tag: 4.01
+Tested up to: 6.2.0
+Stable tag: 4.1
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -41,6 +41,9 @@ exported puzzles on one web site.
 4. Preview the puzzle
 
 == Changelog ==
+
+= 4.1
+* Compatibility updates
 
 = 4.0
 * Preview of puzzle in Edit
