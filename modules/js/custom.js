@@ -1,10 +1,6 @@
 (function($) {
 	var scale = 1;
 	$(document).ready(function(){
-		parser = new DOMParser();
-		xmlDoc = typeof CrosswordPuzzleData != 'undefined' ? parser.parseFromString(CrosswordPuzzleData, 'text/xml') : null;
-		if(xmlDoc && !$(xmlDoc.getElementsByTagName('word-search')[0]).length ) {
-		
                 // No word search found			
                 setTimeout(function(){
 				
@@ -21,6 +17,5 @@
 				}
 				
 			}, 500);
-		}	
 	});
 })( jQuery );
