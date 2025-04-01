@@ -7,20 +7,20 @@ if (!defined('ABSPATH'))
 if (defined('CCPUZ_DEBUG'))
     ccpuz_log(">metabox.php");
 
-function ccpuz_applet() {
+function ccpuz_applet()
+{
     if (defined('CCPUZ_DEBUG'))
         ccpuz_log(">ccpuz_applet");
-    $filename = 'crosswordCompiler.js';
+
     $upload_dir = wp_upload_dir();
-    $file = $upload_dir['basedir'] . '/ccpuz/' . $filename;
-    $uploadVersion = true; //file_exists($file);
+    $path = $upload_dir['basedir'] . '/ccpuz';
+    $file = $path . '/' . CCPUZ_local;
+    $uploadVersion = !defined('CCPUZ_DEBUG'); //file_exists($file);
 
     if ($uploadVersion) {
         //upload with overwrite to latest if user has already uploaded the applet file to server
-        $filename = 'crosswordCompiler.js';
-        $response = wp_remote_get('https://uk.wordwebsoftware.com/applet/' . $filename . '?v11');
+        $response = wp_remote_get(CCPUZ_remote + '?' + CCPUZ_VERSION);
         $js = wp_remote_retrieve_body($response);
-        $path = $upload_dir['basedir'] . '/ccpuz';
 
         if (!empty($js) && wp_mkdir_p($path)) {
             @file_put_contents($file, $js);
@@ -32,11 +32,13 @@ function ccpuz_applet() {
     }
     if (defined('CCPUZ_DEBUG'))
         ccpuz_log("<ccpuz_applet file = $file");
+    return  $upload_dir['baseurl'] . '/ccpuz/' .  CCPUZ_local;
 }
 
 add_action('save_post', 'ccpuz_save_postdata');
 
-function ccpuz_save_postdata($post_id) {
+function ccpuz_save_postdata($post_id)
+{
 
     if (defined('CCPUZ_DEBUG'))
         ccpuz_log(">ccpuz_save_postdata post_id = $post_id");
@@ -125,13 +127,12 @@ function ccpuz_save_postdata($post_id) {
                     ccpuz_log("7.ccpuz_save_postdata post_id = $post_id");
 
                 ### adding custom fields
-                $str_parent = ' jQuery(".entry-content").attr( "class", "entry-content puzzle"); ';
                 ccpuz_applet();
                 update_post_meta($post_id, 'ccpuz_js_url', $url);
-                update_post_meta($post_id, 'ccpuz_js_run', '<script>jQuery(document).ready(function($) { ' . $str_parent . ' ' . $res_command . ' });</script>');
+                update_post_meta($post_id, 'ccpuz_js_run', '<script>jQuery(document).ready(function($) { ' . $res_command . ' });</script>');
                 update_post_meta($post_id, 'ccpuz_url_upload_field', $_POST['ccpuz_url_upload_field']);
                 if (defined('CCPUZ_DEBUG'))
-                    ccpuz_log("8.ccpuz_save_postdata post_id = $post_id\n" . '<script>jQuery(document).ready(function($) { ' . $str_parent . ' ' . $res_command . ' });</script>');
+                    ccpuz_log("8.ccpuz_save_postdata post_id = $post_id\n" . '<script>jQuery(document).ready(function($) { '  . $res_command . ' });</script>');
             }
         }
 
@@ -145,13 +146,12 @@ function ccpuz_save_postdata($post_id) {
                 $res_command = get_string_between($file_source, '$(function(){', '})');
                 $res_command = preg_replace('/ROOTIMAGES: "[^"]+"/i', 'ROOTIMAGES: ""', $res_command);
                 $res_command = str_replace('ROOTIMAGES: "', 'ROOTIMAGES: "' . plugins_url('inc/CrosswordCompilerApp/CrosswordImages/', __FILE__), $res_command);
-                $str_parent = ' $(".entry-content").attr( "class", "entry-content puzzle"); ';
                 if (!$res_command) {
                     wp_die('Oops, Something wrong with html file.', '<strong>Error</strong>: Something wrong with puzzle html file.');
                 }
-                update_post_meta($post_id, 'ccpuz_js_run', '<script>jQuery(document).ready(function($) { ' . $str_parent . ' ' . $res_command . ' });</script>');
+                update_post_meta($post_id, 'ccpuz_js_run', '<script>jQuery(document).ready(function($) { ' . $res_command . ' });</script>');
                 if (defined('CCPUZ_DEBUG'))
-                    ccpuz_log("11.ccpuz_save_postdata post_id = $post_id\n" . '<script>jQuery(document).ready(function($) { ' . $str_parent . ' ' . $res_command . ' });</script>');
+                    ccpuz_log("11.ccpuz_save_postdata post_id = $post_id\n" . '<script>jQuery(document).ready(function($) { ' . $res_command . ' });</script>');
             } else {
 
                 if (get_post_meta($post_id, 'ccpuz_js_run', true) == '' && $should_be == 1) {

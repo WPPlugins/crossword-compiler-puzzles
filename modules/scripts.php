@@ -8,14 +8,13 @@ add_action('wp_enqueue_scripts', 'ccpuz_add_script_fn');
 add_action('admin_enqueue_scripts', 'ccpuz_add_admin_script_fn');
 
 function ccpuz_applet_js() {
-    $filename = 'crosswordCompiler.js';
     $upload_dir = wp_upload_dir();
-    $path = $upload_dir['basedir'] . '/ccpuz/' . $filename;
+    $path = $upload_dir['basedir'] . '/ccpuz/' . CCPUZ_local;
     if (file_exists($path)) {
         //if applet file has been uploaded by user
-        return $upload_dir['baseurl'] . '/ccpuz/' . $filename;
+        return $upload_dir['baseurl'] . '/ccpuz/' . CCPUZ_local;
     } else {
-        return 'https://uk.wordwebsoftware.com/applet/crosswordCompiler.js';
+        return CCPUZ_remote;
     }
 }
 
@@ -55,7 +54,7 @@ function ccpuz_add_script_fn() {
                 wp_enqueue_script('ccpuz_CrosswordCompilerApp', $js_url, array(
                     'jquery',
                     'raphael'
-                        ), '11');
+                        ), CCPUZ_VERSION);
             }
         }
 }

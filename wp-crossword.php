@@ -4,7 +4,7 @@
   Plugin Name: Crossword Compiler Puzzles
   Plugin URI: https://www.crossword-compiler.com/wordpress.html
   Description: Add interactive puzzles to your pages, taking content from existing crossword.info web page or uploading from files produced by Crossword Compiler.
-  Version: 4.3
+  Version: 5.0
   Author: WordWeb Software
  */
 
@@ -14,11 +14,14 @@ if (!defined('ABSPATH')) {
 }
 
 // Added for debug issues
-//define("CCPUZ_DEBUG",1);
-define('CCPUZ_VERSION', '13.2');
+define("CCPUZ_DEBUG", 0);
+define('CCPUZ_VERSION', '14.0');
 define('CCPUZ_URL', plugin_dir_url(__FILE__));
+define('CCPUZ_remote', 'https://uk.wordwebsoftware.com/applet/crosswordCompilerResp.js');
+define('CCPUZ_local', 'crosswordCompiler.js');
 
-function ccpuz_log($msg) {
+function ccpuz_log($msg)
+{
     if (!defined("CCPUZ_DEBUG") || (isset($_REQUEST["action"]) && ($_REQUEST["action"] == "heartbeat")))
         return; // ignore heartbeat & cron ajax calls
 
