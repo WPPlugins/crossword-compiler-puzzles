@@ -4,7 +4,7 @@ Donate link: https://www.wordwebsoftware.com/
 Tags: puzzle,crossword,sudoku,wordsearch
 Requires at least: 6.0.0
 Tested up to: 6.7.2
-Stable tag: 5.0
+Stable tag: 5.1
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -18,7 +18,7 @@ https://crossword.info website.
 == Installation ==
 
 Install the plugin as normal, and activate it. Then when you make a post or page, click the crossword icon in the visual editor
-to insert a puzzle (in WordPress 5 and higher, insert a crossword block). You can chose either to import a html and js file exported by Crossword Compiler, or import the
+to insert a crossword block. You can chose either to import a html and js file exported by Crossword Compiler, or import the
 puzzle from a page that already exists on crossword.info.
 
 
@@ -39,9 +39,11 @@ exported puzzles on one web site.
 
 == Changelog ==
 
-= 5.0
+= 5.1
 * Fully responsive with latest v11.39+ Crossword Compiler applet
 
+= 5.0
+* Temporary update
 
 = 4.3
 * Some changes to ensure https on https site
