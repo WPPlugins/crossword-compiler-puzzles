@@ -19,7 +19,7 @@ function ccpuz_applet()
 
     if ($uploadVersion) {
         //upload with overwrite to latest if user has already uploaded the applet file to server
-        $response = wp_remote_get(CCPUZ_remote + '?' + CCPUZ_VERSION);
+        $response = wp_remote_get(CCPUZ_remote . '?' . CCPUZ_VERSION);
         $js = wp_remote_retrieve_body($response);
 
         if (!empty($js) && wp_mkdir_p($path)) {
