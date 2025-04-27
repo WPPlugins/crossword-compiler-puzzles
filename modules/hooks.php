@@ -40,7 +40,11 @@ function my_admin_header_scripts()
     if ($post == NULL)
         return;
 
-    echo '<script type="text/javascript">var ccpuz_wpse72394_button_ajax_url = "' . admin_url('admin-ajax.php') . '"; var ccpuz_post_id = "' . $post->ID . '"</script>';
+    echo '<script type="text/javascript">
+        var ccpuz_wpse72394_button_ajax_url = "' . esc_js(admin_url('admin-ajax.php')) . '";
+        var ccpuz_post_id = "' . esc_js($post->ID) . '";
+        var ccpuz_nonce = "' . esc_attr(wp_create_nonce('ccpuz_crossword_nonce')) . '";
+    </script>';
 }
 
 //This callback adds our button to the toolbar
@@ -69,6 +73,11 @@ add_action('wp_ajax_ccpuz_get_crossword_mce_from', 'ccpuz_get_crossword_mce_from
 
 function ccpuz_get_crossword_mce_from()
 {
+    // Verify nonce for security
+    if (!isset($_POST['ccpuz_nonce']) || !wp_verify_nonce($_POST['ccpuz_nonce'], 'ccpuz_crossword_nonce')) {
+        wp_die('Security check failed');
+    }
+
     load_template(__DIR__ . DIRECTORY_SEPARATOR . "templates" . DIRECTORY_SEPARATOR . "add_crossword.php");
 }
 
@@ -77,7 +86,11 @@ add_action('wp_ajax_ccpuz_save_crossword_mce_from', 'ccpuz_save_crossword_mce_fr
 
 function ccpuz_save_crossword_mce_from()
 {
-    global $current_user;
+    // Verify nonce for security
+    if (!isset($_POST['ccpuz_nonce']) || !wp_verify_nonce($_POST['ccpuz_nonce'], 'ccpuz_crossword_nonce')) {
+        wp_die('Security check failed');
+    }
+
     $post_id = isset($_POST['post_id']) ? $_POST['post_id'] : 0;
     $post_type = get_post_type($post_id);
     if (defined('CCPUZ_DEBUG'))
@@ -92,10 +105,15 @@ function ccpuz_save_crossword_mce_from()
         ccpuz_log("1.ccpuz_save_crossword_mce_from id = $post_id, post_type = $post_type, should_be = $should_be");
 
     if (isset($_POST['crossword_method'])) {
-        update_post_meta($post_id, 'crossword_method', $_POST['crossword_method']);
+        // Sanitize the crossword_method value - only 'url' or 'local' are valid
+        $method = sanitize_text_field($_POST['crossword_method']);
+        if (!in_array($method, array('url', 'local'))) {
+            $method = 'url'; // Default to 'url' if invalid value
+        }
+        update_post_meta($post_id, 'crossword_method', $method);
     }
 
-    if (isset($_POST['crossword_method']) && $_POST['crossword_method'] == 'url') {
+    if (isset($method) && $method == 'url') {
         $url = isset($_POST['ccpuz_url_upload_field']) ? filter_var($_POST['ccpuz_url_upload_field'], FILTER_SANITIZE_URL) : '';
         if (filter_var($url, FILTER_VALIDATE_URL) !== false) {
             if (preg_match('#(crossword|crossword\-puzzle|crosswordpuzzle|crucigrama|cruciverb|karebulmaca|kruiswoordraadsel|motscroise|palavrascruzadas|pussel).info#', $_POST['ccpuz_url_upload_field'])) {
@@ -106,24 +124,13 @@ function ccpuz_save_crossword_mce_from()
 
                 preg_match('/src="[^"]+"/i', $file_source, $arr);
 
-                $pattern = '/\$\(function\s*\(\)\s*\{(.*?\.CrosswordCompiler.*?)\}\);/s';
-                if (!preg_match($pattern, $file_source, $matches)) {
-                    wp_die("Page does not contain CrosswordCompiler applet embedding");
-                }
-                $res_command = trim($matches[1]);
-
-                $id = get_string_between($res_command, '$("', '")');
-                $res_command = str_replace($id, '#CrosswordCompilerPuz', $res_command);
-                $res_command = preg_replace('/$\("#[^"]+"\)/i', '$("#SSS")', $res_command);
-                $res_command = preg_replace('/ROOTIMAGES: "[^"]+"/i', 'ROOTIMAGES: ""', $res_command);
-                $res_command = preg_replace('/PROGRESS:[^,]+"/i', '', $res_command);
-
-                $res_command = str_replace('ROOTIMAGES: "', 'ROOTIMAGES: "' . plugins_url('inc/CrosswordCompilerApp/CrosswordImages/', __FILE__), $res_command);
-                $res_command = str_replace('\\', '\\\\', $res_command);
+                ccpuz_save_crossword_config($post_id, $file_source);
 
                 foreach ($arr as $single) {
-                    if (substr_count($single, '_xml.js') > 0) {
-                        $js_url = 'https://crossword.info' . str_replace('src=', '', str_replace('"', '', $single));
+                    if (defined('CCPUZ_DEBUG'))
+                        ccpuz_log("src file: " . $single);
+                    $js_url = 'https://crossword.info' . str_replace('src=', '', str_replace('"', '', $single));
+                    if (substr($js_url, -7) === '_xml.js') {
                         $upload_dir = wp_upload_dir();
                         $filename = sanitize_file_name(basename($js_url));
 
@@ -161,8 +168,6 @@ function ccpuz_save_crossword_mce_from()
             ### adding custom fields
             ccpuz_applet();
             update_post_meta($post_id, 'ccpuz_js_url', $url);
-            update_post_meta($post_id, 'ccpuz_js_run', '<script>jQuery(document).ready(function($) { ' . $res_command . ' });</script>');
-
             update_post_meta($post_id, 'ccpuz_url_upload_field', $_POST['ccpuz_url_upload_field']);
         } else {
             if (defined('CCPUZ_DEBUG'))
@@ -172,22 +177,13 @@ function ccpuz_save_crossword_mce_from()
         }
     }
 
-    if (isset($_POST['crossword_method']) && $_POST['crossword_method'] == 'local') {
+    if (isset($method) && $method == 'local') {
         if (defined('CCPUZ_DEBUG'))
             ccpuz_log("4.ccpuz_save_crossword_mce_from post_id = $post_id\n" . print_r($_FILES, true));
 
         if ($_FILES["ccpuz_html_file"]["tmp_name"]) {
             $file_source = file_get_contents($_FILES["ccpuz_html_file"]["tmp_name"]);
-            $res_command = get_string_between($file_source, '$(function(){', '})');
-            $res_command = preg_replace('/ROOTIMAGES: "[^"]+"/i', 'ROOTIMAGES: ""', $res_command);
-            $res_command = str_replace('ROOTIMAGES: "', 'ROOTIMAGES: "' . plugins_url('inc/CrosswordCompilerApp/CrosswordImages/', __FILE__), $res_command);
-            if (!$res_command) {
-                echo 'Oops, Something wrong with html file.', 'Error: Something wrong with puzzle html file.';
-                exit;
-            }
-            update_post_meta($post_id, 'ccpuz_js_run', '<script>jQuery(document).ready(function($) { ' . $res_command . ' });</script>');
-            if (defined('CCPUZ_DEBUG'))
-                ccpuz_log("5.ccpuz_save_crossword_mce_from post_id = $post_id\n" . '<script>jQuery(document).ready(function($) { ' . $res_command . ' });</script>');
+            ccpuz_save_crossword_config($post_id, $file_source);
         } else {
 
             if (get_post_meta($post_id, 'ccpuz_js_run', true) == '' && $should_be == 1) {
@@ -201,6 +197,9 @@ function ccpuz_save_crossword_mce_from()
         if ($_FILES["ccpuz_js_file"]["name"]) {
             $upload_dir = wp_upload_dir();
             $filename = sanitize_file_name($_FILES["ccpuz_js_file"]["name"]);
+            if (substr($filename, -3) !== '.js') {
+                wp_die("File must have a .js extension.");
+            }
             if (wp_mkdir_p($upload_dir['path'])) {
                 $file = $upload_dir['path'] . '/' . $filename;
                 $url = $upload_dir['url'] . '/' . $filename;
@@ -247,7 +246,7 @@ function column_block_crossword_editor_assets()
             ccpuz_log("<column_block_crossword_editor_assets post_id = $post_id is_admin=" . (int) is_admin());
         return;
     }
-    // Scripts.    
+    // Scripts.
     wp_enqueue_script(
         'gutenberg-crossword-block-script', // Handle.
         plugins_url('modules/js/gutenberg-crossword.js', dirname(__FILE__)), // Block.js: We register the block here.
@@ -257,7 +256,8 @@ function column_block_crossword_editor_assets()
     wp_localize_script('gutenberg-crossword-block-script', 'ajax_object', array(
         'ajax_url' => admin_url('admin-ajax.php'),
         'plugin_url' => CCPUZ_URL,
-        'post_id' => $post_id
+        'post_id' => $post_id,
+        'nonce' => wp_create_nonce('ccpuz_crossword_nonce')
     ));
     // Styles.
     wp_enqueue_style(
@@ -273,19 +273,75 @@ function column_block_crossword_editor_assets()
 add_action('enqueue_block_editor_assets', 'column_block_crossword_editor_assets');
 add_action('enqueue_block_assets', 'column_block_crossword_editor_assets');
 
-// /**
-//  * Proper way to enqueue scripts and styles
-//  */
-// function crossword_custom_scripts()
-// {
-//     wp_enqueue_style('crossword-custom', plugins_url('modules/css/custom.css', dirname(__FILE__)), null, CCPUZ_VERSION);
-//     // wp_enqueue_script('crossword-custom', plugins_url('modules/js/custom.js', dirname(__FILE__)), array('jquery'), CCPUZ_VERSION, false);
-// }
 
-// add_action('wp_enqueue_scripts', 'crossword_custom_scripts');
+function ccpuz_clean_crossword_config($full_file_source)
+{
+
+    $pattern = '/\$\(function\s*\(\)\s*\{(.*?\.CrosswordCompiler.*?)\}\);/s';
+    if (!preg_match($pattern, $full_file_source, $matches)) {
+        if (defined('CCPUZ_DEBUG'))
+            ccpuz_log("No applet code found:\n", $full_file_source);
+
+        wp_die("Page does not contain CrosswordCompiler applet embedding");
+    }
+    $file_source = trim($matches[1]);
+    if (defined('CCPUZ_DEBUG'))
+        ccpuz_log("ccpuz_clean_crossword_config\n" . $file_source);
+
+    // Extract everything between the outer curly braces after CrosswordCompiler(CrosswordPuzzleData, null,
+    $start = strpos($file_source, '.CrosswordCompiler(');
+    if ($start === false) {
+        wp_die('Invalid crossword format - missing CrosswordCompiler initialization');
+    }
+
+    $start = strpos($file_source, '{', $start);
+    $end = strrpos($file_source, '}');
+    if ($start === false || $end === false) {
+        wp_die('Invalid crossword format - missing configuration object');
+    }
+
+    // Extract just the configuration object
+    $config_str = substr($file_source, $start, $end - $start + 1);
+    if (defined('CCPUZ_DEBUG'))
+        ccpuz_log("config_str: " . $config_str);
+
+    $config_str = preg_replace('/ROOTIMAGES: "[^"]+"/i', 'ROOTIMAGES: ""', $config_str);
+    $config_str = preg_replace('/PROGRESS:[^,]+"/i', '', $config_str);
+    $config_str = str_replace('ROOTIMAGES: "', 'ROOTIMAGES: "' .
+        plugins_url('inc/CrosswordCompilerApp/CrosswordImages/', __FILE__), $config_str);
+    $cleaned_config = str_replace('\\', '\\\\', $config_str);
+
+    return $cleaned_config;
+}
+
+function ccpuz_generate_crossword_script($config)
+{
+    $template = '<script>jQuery(document).ready(function($) {' . "\n" .
+                '    $("#CrosswordCompilerPuz").CrosswordCompiler(CrosswordPuzzleData, null, %s);' . "\n" .
+                '});</script>';
+
+    if (defined('CCPUZ_DEBUG'))
+        ccpuz_log("ccpuz_generate_crossword_script\n" . $config);
+    return sprintf($template, $config);
+}
+
+function ccpuz_save_crossword_config($post_id, $file_source)
+{
+    $config = ccpuz_clean_crossword_config($file_source);
+    $script = ccpuz_generate_crossword_script($config);
+    if (defined('CCPUZ_DEBUG'))
+        ccpuz_log("ccpuz_save_crossword_config\n" . $script);
+    update_post_meta($post_id, 'ccpuz_js_run', $script);
+    return $script;
+}
 
 function ccpuz_preview_local()
 {
+    // Verify nonce for security
+    if (!isset($_REQUEST['ccpuz_nonce']) || !wp_verify_nonce($_REQUEST['ccpuz_nonce'], 'ccpuz_crossword_nonce')) {
+        wp_die('Security check failed');
+    }
+
     $post_id = (int) $_REQUEST["id"];
 
     if (defined('CCPUZ_DEBUG'))
@@ -297,21 +353,28 @@ function ccpuz_preview_local()
     $js_run = preg_replace('/jQuery\(\s*".entry-content"\s*\)\.attr\(\s*"class",\s*"entry-content puzzle"\s*\);/', '', $js_run);
 
     $js_compiler_url = ccpuz_applet();
-    $jquery_url = site_url() . "/wp-includes/js/jquery/jquery.min.js";
-
+    $jquery_url = includes_url('js/jquery/jquery.min.js');
     $js_url_2 = plugins_url('/inc/CrosswordCompilerApp/raphael.js', __FILE__);
 
-    $res = "<html><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" ><head>"
-        . '<script src = "' . $jquery_url . '"></script>' . "\n"
-        . '<script src = "' . $js_url_2 . '"></script>' . "\n"
-        . '<script src = "' . $js_compiler_url . '"></script>' . "\n"
-        . '<script src="' . $js_url . '"></script>' . "\n"
-        . '<style>#CurrentClueHint{visibility: hidden !important}</style>'
+    // For iframe content, we need to directly include scripts but with proper escaping
+    $res = "<!DOCTYPE html>\n<html>\n<head>\n"
+        . '<meta name="viewport" content="width=device-width, initial-scale=1">' . "\n"
+        . '<script src="' . esc_url($jquery_url) . '"></script>' . "\n"
+        . '<script src="' . esc_url($js_url_2) . '"></script>' . "\n"
+        . '<script src="' . esc_url($js_compiler_url) . '"></script>' . "\n"
+        . '<script src="' . esc_url($js_url) . '"></script>' . "\n"
+        . '<style>#CurrentClueHint{visibility: hidden !important}</style>' . "\n"
         . $js_run . "\n"
-        . '</head>'
-        . '<body><div class="entry-content"><div style="display:flex;width:100%"><div id="CrosswordCompilerPuz"></div></div></div></body></html>' . "\n\n";
+        . '</head>' . "\n"
+        . '<body><div class="entry-content"><div style="display:flex;width:100%"><div id="CrosswordCompilerPuz"></div></div></div></body>' . "\n"
+        . '</html>';
+
     if (defined('CCPUZ_DEBUG'))
         ccpuz_log("<ccpuz_preview_local \n\n\n" . $res . "\n\n\n");
+
+    // Output the HTML - we use echo directly since this is iframe content
+    // We don't use wp_kses_post here because it would strip script tags which we need
+    // Instead, we've manually escaped all URLs above
     echo $res;
     exit;
 }

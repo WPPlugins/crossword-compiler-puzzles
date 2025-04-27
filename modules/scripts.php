@@ -38,6 +38,12 @@ function ccpuz_add_admin_script_fn() {
             'jquery-ui-dialog',
             'jquery-effects-core'
         ));
+
+        // Add nonce for AJAX security
+        wp_localize_script('ccpuz_admin_js', 'ccpuz_ajax_object', array(
+            'ajax_url' => admin_url('admin-ajax.php'),
+            'nonce' => wp_create_nonce('ccpuz_crossword_nonce')
+        ));
 }
 
 

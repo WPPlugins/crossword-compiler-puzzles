@@ -3,14 +3,15 @@ jQuery(document).ready(function($) {
         init : function(ed, url) {
                 // Register command for when button is clicked
                 ed.addCommand('ccpuz_wpse72394_insert_shortcode', function() {
-				    
+
                     $.ajax({
                         url: ccpuz_wpse72394_button_ajax_url,
                         type: 'POST',
                         dataType: 'HTML',
                         data: {
                             action: 'ccpuz_get_crossword_mce_from',
-                            post_id: ccpuz_post_id
+                            post_id: ccpuz_post_id,
+                            ccpuz_nonce: ccpuz_nonce
                         }
                     }).done(function(response){
                         var e = $(response);
@@ -43,11 +44,12 @@ jQuery(document).ready(function($) {
                                 formData.append('crossword_method', e.find('#crossword_method').val());
                                 formData.append('action', 'ccpuz_save_crossword_mce_from');
                                 formData.append('post_id', ccpuz_post_id);
+                                formData.append('ccpuz_nonce', ccpuz_nonce);
                                 if( e.find('#crossword_method').val() == 'url' ) {
                                     formData.append( 'ccpuz_url_upload_field', e.find('#ccpuz_url_upload_field').val() )
                                 } else if ( e.find('#crossword_method').val() == 'local' ) {
-                                    formData.append('ccpuz_html_file', e.find('#ccpuz_html_file')[0].files[0]); 
-                                    formData.append('ccpuz_js_file', e.find('#ccpuz_js_file')[0].files[0]); 
+                                    formData.append('ccpuz_html_file', e.find('#ccpuz_html_file')[0].files[0]);
+                                    formData.append('ccpuz_js_file', e.find('#ccpuz_js_file')[0].files[0]);
                                 }
                                 $.ajax({
                                     url: ccpuz_wpse72394_button_ajax_url,
@@ -70,12 +72,12 @@ jQuery(document).ready(function($) {
                             }
                         });
                     });
-			
+
                 });
 
             // Register buttons - trigger above command when clicked
             ed.addButton('ccpuz_wpse72394_button', {title : 'Insert puzzle', cmd : 'ccpuz_wpse72394_insert_shortcode', image: url + '/images/logo.png' });
-        },   
+        },
     });
 
     // Register our TinyMCE plugin
