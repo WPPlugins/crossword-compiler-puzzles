@@ -3,8 +3,8 @@ Contributors: wordwebsoftware
 Donate link: https://www.wordwebsoftware.com/
 Tags: puzzle,crossword,sudoku,wordsearch
 Requires at least: 6.0.0
-Tested up to: 6.8.0
-Stable tag: 5.4
+Tested up to: 6.9
+Stable tag: 14.5
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -18,9 +18,12 @@ https://crossword.info website.
 == Installation ==
 
 Install the plugin as normal, and activate it. Then when you make a post or page, click the crossword icon in the visual editor
-to insert a crossword block. You can chose either to import a html and js file exported by Crossword Compiler, or import the
+to insert a puzzle (in WordPress 5 and higher, insert a crossword block). You can chose either to import a html and js file exported by Crossword Compiler (version 9+), or import the
 puzzle from a page that already exists on crossword.info.
 
+By default the applet files are served from a web service. To put the applet files on your server use the version of the
+plugin from https://www.crossword-compiler.com/wordpress.html.
+Subsequent automatic updates will continue to use the latest version of the applet files after you have used this once.
 
 == Frequently Asked Questions ==
 
@@ -32,39 +35,34 @@ exported puzzles on one web site.
 
 == Screenshots ==
 
-1. A finished puzzle in your page
-2. Select the Crosssword block to insert a puzzle
-3. Select files (exported by Crossword Compiler) or URL to upload from
-4. Preview the puzzle
+1. Insert shortcode into pages and posts in a few clicks. The [crossword] shortcode is used for the puzzle you upload.
+2. The puzzle is displayed in your post
+3. In WordPress 5 and higher add a crossword block to insert the puzzle
 
 == Changelog ==
 
-= 5.4
-* Upload robustness improvements
+== 14.5
+* Security tweaks and WP6.9 update
 
-= 5.3
-* Security fixes
+= 14.4
+* More versatile web upload
 
-= 5.2
-* Fully responsive with latest v11.39+ Crossword Compiler applet (bug fix)
+= 14.3
+* Security fixes and error reporting
 
+= 14.1
+* Responsive layout with latest applet and support for wide width
 
-= 5.1
-* Fully responsive with latest v11.39+ Crossword Compiler applet
-
-= 5.0
-* Temporary update
-
-= 4.3
+= 13.3
 * Some changes to ensure https on https site
 
-= 4.2
-* Auto-size word searches to fit space if needed
+= 13.2
+* Auto-scale word searches to fit (using latest applet)
 
-= 4.1
+= 13.1
 * Compatibility updates
 
-= 4.0
+= 13.0
 * Preview of puzzle in Edit
 * Crossword Compiler 11 ready
 * Latest WordPress support

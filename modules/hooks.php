@@ -91,7 +91,7 @@ function ccpuz_save_crossword_mce_from()
         wp_die('Security check failed');
     }
 
-    $post_id = isset($_POST['post_id']) ? $_POST['post_id'] : 0;
+    $post_id = isset($_POST['post_id']) ? (int) $_POST['post_id'] : 0;
     $post_type = get_post_type($post_id);
     if (defined('CCPUZ_DEBUG'))
         ccpuz_log(">ccpuz_save_crossword_mce_from id = $post_id, post_type = $post_type");

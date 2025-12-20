@@ -3,7 +3,7 @@
 if (!defined('ABSPATH'))
     exit;
 
-$post_id = isset($_POST['post_id']) ? $_POST['post_id'] : 0;
+$post_id = isset($_POST['post_id']) ? (int) $_POST['post_id'] : 0;
 if (defined('CCPUZ_DEBUG'))
     ccpuz_log(">ccpuz_get_crossword_mce_from id = $post_id");
 ?>
@@ -15,8 +15,8 @@ if (defined('CCPUZ_DEBUG'))
                 <label class="control-label" for="select01">Select Method</label>
                 <div class="controls">
                     <select id="crossword_method" name="crossword_method">
-                        <option value="url" <?php echo ( get_post_meta($post_id, 'crossword_method', true) == 'url' ? ' selected ' : '' ); ?> >URL</option>
-                        <option value="local" <?php echo ( get_post_meta($post_id, 'crossword_method', true) == 'local' ? ' selected ' : '' ); ?> >Local File</option>
+                        <option value="url" <?php echo (get_post_meta($post_id, 'crossword_method', true) == 'url' ? ' selected ' : ''); ?>>URL</option>
+                        <option value="local" <?php echo (get_post_meta($post_id, 'crossword_method', true) == 'local' ? ' selected ' : ''); ?>>Local File</option>
                     </select>
                 </div>
             </div>
@@ -24,7 +24,7 @@ if (defined('CCPUZ_DEBUG'))
             <div class="control-group ccpuz_url_class">
                 <label class="control-label" for="fileInput">URL Upload</label>
                 <div class="controls">
-                    <input type="text" class="input-xlarge" name="ccpuz_url_upload_field" id="ccpuz_url_upload_field" value="<?php echo esc_attr(get_post_meta($post_id, 'ccpuz_url_upload_field', true)); ?>"/>
+                    <input type="text" class="input-xlarge" name="ccpuz_url_upload_field" id="ccpuz_url_upload_field" value="<?php echo esc_attr(get_post_meta($post_id, 'ccpuz_url_upload_field', true)); ?>" />
                 </div>
             </div>
 
@@ -32,7 +32,7 @@ if (defined('CCPUZ_DEBUG'))
 
                 <label class="control-label" for="fileInput">HTML File</label>
                 <div class="controls">
-                    <input class="input-file" id="ccpuz_html_file" name="ccpuz_html_file" type="file"/>
+                    <input class="input-file" id="ccpuz_html_file" name="ccpuz_html_file" type="file" />
                 </div>
 
                 <label class="control-label" for="fileInput">JS File</label>
