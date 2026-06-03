@@ -15,34 +15,38 @@ function ccpuz_applet()
     $upload_dir = wp_upload_dir();
     $path = $upload_dir['basedir'] . '/ccpuz';
     $file = $path . '/' . CCPUZ_local;
+    $local_url = $upload_dir['baseurl'] . '/ccpuz/' . CCPUZ_local;
+    $version_file = $file . '.version';
+    $remote_url = CCPUZ_remote . '?' . CCPUZ_VERSION;
 
-    $uploadVersion = true; //!defined('CCPUZ_DEBUG'); // Original: file_exists($file) was commented out
+    $uploadVersion = true;
 
     if ($uploadVersion) {
         if (defined('CCPUZ_DEBUG'))
             ccpuz_log("ccpuz_applet: Starting download process...");
 
         //upload with overwrite to latest if user has already uploaded the applet file to server
-        $response = wp_safe_remote_get(CCPUZ_remote . '?' . CCPUZ_VERSION);
+        $response = wp_safe_remote_get($remote_url);
+        $response_code = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
+        $js = ($response_code >= 200 && $response_code < 300) ? wp_remote_retrieve_body($response) : '';
 
         if (defined('CCPUZ_DEBUG')) {
             if (is_wp_error($response)) {
                 ccpuz_log("ccpuz_applet ERROR: wp_remote_get failed: " . $response->get_error_message());
             } else {
-                $response_code = wp_remote_retrieve_response_code($response);
                 ccpuz_log("ccpuz_applet: HTTP response code: $response_code");
             }
         }
-
-        $js = wp_remote_retrieve_body($response);
 
         if (defined('CCPUZ_DEBUG')) {
             ccpuz_log("ccpuz_applet: Downloaded content length: " . strlen($js) . " bytes");
             ccpuz_log("ccpuz_applet: Content preview: " . substr($js, 0, 100) . "...");
         }
 
-        if (!empty($js) && wp_mkdir_p($path)) {
+        $created_path = !empty($js) ? wp_mkdir_p($path) : false;
+        if (!empty($js) && $created_path) {
             $result = ccpuz_put_contents($file, $js);
+            $version_result = $result !== false ? ccpuz_put_contents($version_file, CCPUZ_VERSION) : false;
             if (defined('CCPUZ_DEBUG')) {
                 if ($result === false) {
                     ccpuz_log("ccpuz_applet ERROR: file_put_contents failed for $file");
@@ -50,12 +54,26 @@ function ccpuz_applet()
                     ccpuz_log("ccpuz_applet SUCCESS: Wrote $result bytes to $file");
                 }
             }
+            if ($result !== false && $version_result !== false) {
+                if (defined('CCPUZ_DEBUG'))
+                    ccpuz_log("<ccpuz_applet file = $file");
+                return $local_url;
+            }
+            if (defined('CCPUZ_DEBUG'))
+                ccpuz_log("ccpuz_applet: Falling back to remote applet URL after local write/version failure " . $remote_url);
+            return $remote_url;
         } else {
             if (defined('CCPUZ_DEBUG')) {
-                ccpuz_log("ccpuz_applet ERROR: js empty=" . (empty($js) ? 'YES' : 'NO') . ", mkdir_p success=" . (wp_mkdir_p($path) ? 'YES' : 'NO'));
-                ccpuz_log("<ccpuz_applet ERROR file = $file");
+                ccpuz_log("ccpuz_applet ERROR: js empty=" . (empty($js) ? 'YES' : 'NO') . ", mkdir_p success=" . ($created_path ? 'YES' : 'NO'));
             }
-            wp_die('Could not upload applet file', '<strong>Error</strong>: Could not upload applet file');
+            if (file_exists($file)) {
+                if (defined('CCPUZ_DEBUG'))
+                    ccpuz_log("ccpuz_applet: Reusing existing local applet after refresh failure $file");
+                return $local_url;
+            }
+            if (defined('CCPUZ_DEBUG'))
+                ccpuz_log("ccpuz_applet: Falling back to remote applet URL " . $remote_url);
+            return $remote_url;
         }
     } else {
         if (defined('CCPUZ_DEBUG'))
@@ -64,7 +82,7 @@ function ccpuz_applet()
 
     if (defined('CCPUZ_DEBUG'))
         ccpuz_log("<ccpuz_applet file = $file");
-    return  $upload_dir['baseurl'] . '/ccpuz/' .  CCPUZ_local;
+    return $local_url;
 }
 
 add_action('save_post', 'ccpuz_save_postdata');
@@ -112,60 +130,63 @@ function ccpuz_save_postdata($post_id)
             if (defined('CCPUZ_DEBUG'))
                 ccpuz_log("2.ccpuz_save_postdata post_id = $post_id, should_be = $should_be");
             if (!empty($_POST['ccpuz_url_upload_field']) && $_POST['ccpuz_url_upload_field']) {
+                $puzzle_page_url = esc_url_raw($_POST['ccpuz_url_upload_field']);
                 if (defined('CCPUZ_DEBUG'))
                     ccpuz_log("3.ccpuz_save_postdata post_id = $post_id, should_be = $should_be");
-                if (preg_match('#(crossword|crossword\-puzzle|crosswordpuzzle|crucigrama|cruciverb|karebulmaca|kruiswoordraadsel|motscroise|palavrascruzadas|pussel).info#', $_POST['ccpuz_url_upload_field'])) {
+                if (filter_var($puzzle_page_url, FILTER_VALIDATE_URL) !== false && ccpuz_is_supported_crossword_url($puzzle_page_url)) {
                     //var_dump(file_get_contents( $_POST['ccpuz_file_upload_field'] ));
-                    $response = wp_safe_remote_get($_POST['ccpuz_url_upload_field']);
-                    $file_source = wp_remote_retrieve_body($response);
+                    $file_source = ccpuz_fetch_remote_body($puzzle_page_url);
                     if (defined('CCPUZ_DEBUG'))
-                        ccpuz_log("4.ccpuz_save_postdata post_id = $post_id, size = " . strlen($file_source), "\nurl = " . $_POST['ccpuz_url_upload_field']);
-                    // Find all script src attributes (capture the URL only)
-                    preg_match_all('/<script[^>]+src="([^"]+)"/i', $file_source, $arr);
-                    if (defined('CCPUZ_DEBUG'))
-                        ccpuz_log("5.ccpuz_save_postdata post_id = $post_id, arr:\n" . print_r($arr[1], true));
+                        ccpuz_log("4.ccpuz_save_postdata post_id = $post_id, size = " . strlen($file_source) . "\nurl = " . $puzzle_page_url);
+                    if ($file_source !== '') {
+                        // Find all script src attributes (capture the URL only)
+                        preg_match_all('/<script[^>]+src="([^"]+)"/i', $file_source, $arr);
+                        if (defined('CCPUZ_DEBUG'))
+                            ccpuz_log("5.ccpuz_save_postdata post_id = $post_id, arr:\n" . print_r($arr[1], true));
 
-                    ccpuz_save_crossword_config($post_id, $file_source);
+                        $script = ccpuz_build_crossword_script($file_source);
 
-                    $script_srcs = isset($arr[1]) ? $arr[1] : array();
-                    foreach ($script_srcs as $single) {
-                        $single_trim = trim($single);
-                        $parsed = wp_parse_url($single_trim);
-                        if (isset($parsed['scheme'])) {
-                            $js_url = $single_trim;
-                        } else {
-                            $path_part = (strpos($single_trim, '/') === 0) ? $single_trim : '/' . $single_trim;
-                            $js_url = 'https://crossword.info' . $path_part;
-                        }
+                        $script_srcs = isset($arr[1]) ? $arr[1] : array();
+                        foreach ($script_srcs as $single) {
+                            $js_url = ccpuz_resolve_url($single, $puzzle_page_url);
 
-                        $path_only = wp_parse_url($js_url, PHP_URL_PATH);
-                        if (substr($path_only, -7) === '_xml.js') {
-                            $upload_dir = wp_upload_dir();
-                            $filename = sanitize_file_name(basename($path_only));
+                            $path_only = wp_parse_url($js_url, PHP_URL_PATH);
+                            if (substr($path_only, -7) === '_xml.js') {
+                                $upload_dir = wp_upload_dir();
+                                $filename = sanitize_file_name(basename($path_only));
 
-                            if (wp_mkdir_p($upload_dir['path'])) {
-                                $file = $upload_dir['path'] . '/' . $filename;
-                                $url = $upload_dir['url'] . '/' . $filename;
-                            } else {
-                                $file = $upload_dir['basedir'] . '/' . $filename;
-                                $url = $upload_dir['baseurl'] . '/' . $filename;
+                                if (wp_mkdir_p($upload_dir['path'])) {
+                                    $file = $upload_dir['path'] . '/' . $filename;
+                                    $file_url = $upload_dir['url'] . '/' . $filename;
+                                } else {
+                                    $file = $upload_dir['basedir'] . '/' . $filename;
+                                    $file_url = $upload_dir['baseurl'] . '/' . $filename;
+                                }
+
+                                $image_data = ccpuz_fetch_remote_body($js_url);
+                                if (defined('CCPUZ_DEBUG'))
+                                    ccpuz_log("6.ccpuz_save_postdata post_id = $post_id, size = " . strlen($image_data) . "\nurl:\n" . $js_url . "\nfile:\n" . $file);
+                                if ($image_data === '') {
+                                    continue;
+                                }
+                                if (ccpuz_put_contents($file, $image_data) !== false && file_exists($file)) {
+                                    $url = $file_url;
+                                }
                             }
-
-                            $response = wp_safe_remote_get($js_url);
-                            $image_data = wp_remote_retrieve_body($response);
-                            if (defined('CCPUZ_DEBUG'))
-                                ccpuz_log("6.ccpuz_save_postdata post_id = $post_id, size = " . strlen($image_data), "\nurl:\n" . $js_url . "\nfile:\n" . $file);
-                            ccpuz_put_contents($file, $image_data);
                         }
                     }
+                } else {
+                    status_header(400);
+                    echo 'Error: Please provide a valid crossword.info puzzle URL.';
+                    exit;
                 }
 
-                if (!isset($url) && !get_post_meta($post_id, 'ccpuz_url_upload_field', true) && $should_be == 1) {
+                if (!isset($url)) {
                     if (defined('CCPUZ_DEBUG')) {
                         ccpuz_log("<ccpuz_save_postdata ERROR #1 post_id = $post_id");
                     }
                     status_header(400);
-                    echo 'Error: Please provide a valid crossword.info puzzle URL.';
+                    echo 'Error: Unable to download and save the crossword puzzle data file. Check that the WordPress uploads directory is writable.';
                     exit;
                 }
                 if (defined('CCPUZ_DEBUG'))
@@ -173,24 +194,34 @@ function ccpuz_save_postdata($post_id)
 
                 ### adding custom fields
                 ccpuz_applet();
+                update_post_meta($post_id, 'ccpuz_js_run', $script);
                 update_post_meta($post_id, 'ccpuz_js_url', $url);
-                update_post_meta($post_id, 'ccpuz_url_upload_field', $_POST['ccpuz_url_upload_field']);
+                update_post_meta($post_id, 'ccpuz_url_upload_field', $puzzle_page_url);
             }
         }
 
         if (isset($method) && $method == 'local') {
             if (defined('CCPUZ_DEBUG'))
                 ccpuz_log("10.ccpuz_save_postdata post_id = $post_id\n" . print_r($_FILES, true));
-            if ($_FILES["ccpuz_html_file"]["tmp_name"]) {
+            $html_file = isset($_FILES['ccpuz_html_file']) ? $_FILES['ccpuz_html_file'] : array();
+            $js_file = isset($_FILES['ccpuz_js_file']) ? $_FILES['ccpuz_js_file'] : array();
+
+            $script = null;
+            if (!empty($html_file['tmp_name'])) {
                 if (defined('CCPUZ_DEBUG'))
                     ccpuz_log("11.ccpuz_save_postdata post_id = $post_id");
 
-                $file_source = file_get_contents($_FILES["ccpuz_html_file"]["tmp_name"]);
+                $file_source = file_get_contents($html_file['tmp_name']);
+                if ($file_source === false || $file_source === '') {
+                    status_header(400);
+                    echo 'Error: Unable to read the uploaded HTML file.';
+                    exit;
+                }
 
-                ccpuz_save_crossword_config($post_id, $file_source);
+                $script = ccpuz_build_crossword_script($file_source);
             } else {
 
-                if (!$_FILES["ccpuz_html_file"]["tmp_name"] && get_post_meta($post_id, 'ccpuz_js_run', true) == '' && $should_be == 1) {
+                if (get_post_meta($post_id, 'ccpuz_js_run', true) == '' && $should_be == 1) {
                     if (defined('CCPUZ_DEBUG')) {
                         ccpuz_log("<ccpuz_save_postdata ERROR #2 post_id = $post_id");
                     }
@@ -199,30 +230,46 @@ function ccpuz_save_postdata($post_id)
                     exit;
                 }
             }
-            if ($_FILES["ccpuz_js_file"]["name"]) {
+            if (!empty($js_file['name'])) {
                 $upload_dir = wp_upload_dir();
-                $filename = sanitize_file_name($_FILES["ccpuz_js_file"]["name"]);
+                $filename = sanitize_file_name($js_file['name']);
                 if (substr($filename, -3) !== '.js') {
                     wp_die('File must have a .js extension.', '<strong>Error</strong>: Invalid file type.');
                 }
                 if (wp_mkdir_p($upload_dir['path'])) {
                     $file = $upload_dir['path'] . '/' . $filename;
-                    $url = $upload_dir['url'] . '/' . $filename;
+                    $file_url = $upload_dir['url'] . '/' . $filename;
                 } else {
                     $file = $upload_dir['basedir'] . '/' . $filename;
-                    $url = $upload_dir['baseurl'] . '/' . $filename;
+                    $file_url = $upload_dir['baseurl'] . '/' . $filename;
                 }
-                $image_data = @file_get_contents($_FILES["ccpuz_js_file"]["tmp_name"]);
+                $image_data = !empty($js_file['tmp_name']) ? @file_get_contents($js_file['tmp_name']) : false;
+                if ($image_data === false || $image_data === '') {
+                    status_header(400);
+                    echo 'Error: Unable to read the uploaded puzzle .js file.';
+                    exit;
+                }
                 if (defined('CCPUZ_DEBUG'))
-                    ccpuz_log("12.ccpuz_save_postdata post_id = $post_id file = $file size = " . strlen($image_data) . "\nurl = $url");
-                ccpuz_put_contents($file, $image_data);
+                    ccpuz_log("12.ccpuz_save_postdata post_id = $post_id file = $file size = " . strlen($image_data) . "\nurl = $file_url");
+                if (ccpuz_put_contents($file, $image_data) === false || !file_exists($file)) {
+                    status_header(400);
+                    echo 'Error: Unable to save the uploaded puzzle .js file. Check that the WordPress uploads directory is writable.';
+                    exit;
+                }
+                $url = $file_url;
                 ccpuz_applet();
+                if ($script !== null) {
+                    update_post_meta($post_id, 'ccpuz_js_run', $script);
+                }
                 update_post_meta($post_id, 'ccpuz_js_url', $url);
             } else {
                 if (get_post_meta($post_id, 'ccpuz_js_url', true) == '' && $should_be == 1) {
                     if (defined('CCPUZ_DEBUG'))
                         ccpuz_log("<ccpuz_save_postdata ERROR #3 post_id = $post_id");
                     wp_die('Oops, Add puzzle .js file exported by Crossword Compiler.', '<strong>Error</strong>: Something went wrong.');
+                }
+                if ($script !== null) {
+                    update_post_meta($post_id, 'ccpuz_js_run', $script);
                 }
             }
         }

@@ -1,6 +1,106 @@
-.ccpuz_preview_img{
+.ccpuz_preview_button {
+    appearance: none;
+    background: transparent;
+    border: 0;
     cursor: pointer;
+    line-height: 0;
+    margin: 0;
+    padding: 0;
+}
+
+.ccpuz_preview_button:focus-visible {
+    box-shadow: 0 0 0 2px var(--wp-admin-theme-color, #3858e9);
+    outline: 2px solid transparent;
+}
+
+.ccpuz_preview_img {
+    display: block;
     width: 20px;
+}
+
+.ccpuz_editor_chrome {
+    align-items: center;
+    align-self: flex-start;
+    display: flex;
+    gap: 4px;
+    margin: 0 0 6px;
+    min-height: 24px;
+}
+
+.ccpuz_inline_toolbar {
+    align-items: center;
+    background: #fff;
+    border: 1px solid #dcdcde;
+    border-radius: 2px;
+    display: flex;
+    gap: 0;
+}
+
+.ccpuz_inline_button {
+    align-items: center;
+    appearance: none;
+    background: #fff;
+    border: 0;
+    cursor: pointer;
+    display: flex;
+    height: 32px;
+    justify-content: center;
+    margin: 0;
+    min-width: 32px;
+    padding: 6px;
+}
+
+.ccpuz_inline_button[disabled] {
+    cursor: default;
+    opacity: 0.5;
+}
+
+.ccpuz_inline_button svg {
+    height: 18px;
+    width: 18px;
+}
+
+.ccpuz_inline_button:hover:not([disabled]),
+.ccpuz_inline_button[aria-expanded="true"] {
+    background: #f0f0f1;
+}
+
+.ccpuz_width_menu_wrap {
+    display: flex;
+    position: relative;
+}
+
+.ccpuz_width_menu {
+    background: #fff;
+    border: 1px solid #dcdcde;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+    left: 0;
+    min-width: 150px;
+    padding: 4px;
+    position: absolute;
+    top: 100%;
+    z-index: 10000;
+}
+
+.ccpuz_width_option {
+    appearance: none;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    display: block;
+    margin: 0;
+    padding: 8px;
+    text-align: left;
+    width: 100%;
+}
+
+.ccpuz_width_option:hover,
+.ccpuz_width_option.is-active {
+    background: #f0f0f1;
+}
+
+.ccpuz_width_option.is-active {
+    font-weight: 600;
 }
 
 .wp-block-crossword-crossword-block {
@@ -18,6 +118,33 @@
     justify-content: center;
     align-items: center;
     overflow: auto;
+}
+
+/*
+ * With apiVersion 3 the block's useBlockProps merges ccpuz_preview_container
+ * onto the same element as wp-block-crossword-crossword-block, so the logo
+ * img and .ccpuz_preview_div become direct flex items of a row flex box and
+ * shrink to content. Stack them in a column at full width instead, so the
+ * iframe's width:100% resolves against a definite width rather than collapsing
+ * to its 300px intrinsic default.
+ */
+.ccpuz_preview_container.wp-block-crossword-crossword-block {
+  border: 1px solid transparent;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px;
+}
+
+.ccpuz_preview_container.wp-block-crossword-crossword-block:hover {
+  border-color: #dcdcde;
+}
+
+.ccpuz_preview_container.wp-block-crossword-crossword-block.is-selected {
+  border-color: var(--wp-admin-theme-color, #3858e9);
+}
+
+.ccpuz_preview_div {
+  width: 100%;
 }
 
 .ccpuz_preview_iframe {

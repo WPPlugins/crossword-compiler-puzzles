@@ -2,9 +2,9 @@
 Contributors: wordwebsoftware
 Donate link: https://www.wordwebsoftware.com/
 Tags: puzzle,crossword,sudoku,wordsearch
-Requires at least: 6.0.0
-Tested up to: 6.9
-Stable tag: 14.5
+Requires at least: 6.3
+Tested up to: 7.0
+Stable tag: 14.6
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -41,28 +41,31 @@ exported puzzles on one web site.
 
 == Changelog ==
 
-== 14.5
+= 14.6 =
+* WordPress 7.0 iframe editor compatibility: block now uses API v3 and WP component Modal.
+
+= 14.5 =
 * Security tweaks and WP6.9 update
 
-= 14.4
+= 14.4 =
 * More versatile web upload
 
-= 14.3
+= 14.3 =
 * Security fixes and error reporting
 
-= 14.1
+= 14.1 =
 * Responsive layout with latest applet and support for wide width
 
-= 13.3
+= 13.3 =
 * Some changes to ensure https on https site
 
-= 13.2
+= 13.2 =
 * Auto-scale word searches to fit (using latest applet)
 
-= 13.1
+= 13.1 =
 * Compatibility updates
 
-= 13.0
+= 13.0 =
 * Preview of puzzle in Edit
 * Crossword Compiler 11 ready
 * Latest WordPress support
