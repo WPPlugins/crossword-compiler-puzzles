@@ -188,7 +188,7 @@ function ccpuz_save_crossword_mce_from()
             }
 
             ### adding custom fields
-            ccpuz_applet();
+            ccpuz_applet(true);
             update_post_meta($post_id, 'ccpuz_js_run', $script);
             update_post_meta($post_id, 'ccpuz_js_url', $puzzle_data_url);
             update_post_meta($post_id, 'ccpuz_url_upload_field', $puzzle_page_url);
@@ -254,7 +254,7 @@ function ccpuz_save_crossword_mce_from()
             $url = $file_url;
             if (defined('CCPUZ_DEBUG'))
                 ccpuz_log("6.ccpuz_save_crossword_mce_from post_id = $post_id size = " . strlen($image_data) . "\n" . $url . "\n" . $file);
-            ccpuz_applet();
+            ccpuz_applet(true);
             if ($script !== null) {
                 update_post_meta($post_id, 'ccpuz_js_run', $script);
             }
@@ -397,14 +397,6 @@ function ccpuz_build_crossword_script($file_source)
     if (defined('CCPUZ_DEBUG'))
         ccpuz_log("ccpuz_build_crossword_script\n" . $script);
 
-    return $script;
-}
-
-function ccpuz_save_crossword_config($post_id, $file_source)
-{
-    $script = ccpuz_build_crossword_script($file_source);
-
-    update_post_meta($post_id, 'ccpuz_js_run', $script);
     return $script;
 }
 

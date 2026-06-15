@@ -8,6 +8,10 @@ add_action('wp_enqueue_scripts', 'ccpuz_add_script_fn');
 add_action('admin_enqueue_scripts', 'ccpuz_add_admin_script_fn');
 
 function ccpuz_applet_js() {
+    // Resolve-only: returns the cached local applet URL if present, else the
+    // remote URL. Never downloads -- the applet is refreshed only on a puzzle
+    // upload (ccpuz_applet(true) in the save handlers), so public page views
+    // don't make a blocking request to the applet host.
     return ccpuz_applet();
 }
 

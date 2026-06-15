@@ -7,10 +7,22 @@ if (!defined('ABSPATH'))
 if (defined('CCPUZ_DEBUG'))
     ccpuz_log(">metabox.php");
 
-function ccpuz_applet()
+// Resolves the URL of the Crossword Compiler applet engine, and (only when
+// asked) refreshes the cached local copy from the applet host.
+//
+// $force_refresh = false (display: front-end enqueue, editor preview) is
+// resolve-only and never makes a network request: it returns the cached local
+// applet if present, otherwise the remote URL for the browser to load directly.
+//
+// $force_refresh = true (a puzzle upload/save) may download. The applet only
+// changes when the plugin version changes, so the `<file>.version` sidecar
+// records which CCPUZ_VERSION the cache was fetched for; we re-download only
+// when the cache is missing or that recorded version differs from the current
+// one. So a normal save with an up-to-date cache does no network I/O either.
+function ccpuz_applet($force_refresh = false)
 {
     if (defined('CCPUZ_DEBUG'))
-        ccpuz_log(">ccpuz_applet");
+        ccpuz_log(">ccpuz_applet force_refresh=" . ($force_refresh ? 'YES' : 'NO'));
 
     $upload_dir = wp_upload_dir();
     $path = $upload_dir['basedir'] . '/ccpuz';
@@ -19,70 +31,64 @@ function ccpuz_applet()
     $version_file = $file . '.version';
     $remote_url = CCPUZ_remote . '?' . CCPUZ_VERSION;
 
-    $uploadVersion = true;
+    $have_local = file_exists($file);
 
-    if ($uploadVersion) {
+    // Display callers must never trigger a blocking remote fetch on a page view.
+    if (!$force_refresh) {
         if (defined('CCPUZ_DEBUG'))
-            ccpuz_log("ccpuz_applet: Starting download process...");
+            ccpuz_log("<ccpuz_applet resolve-only -> " . ($have_local ? $local_url : $remote_url));
+        return $have_local ? $local_url : $remote_url;
+    }
 
-        //upload with overwrite to latest if user has already uploaded the applet file to server
-        $response = wp_safe_remote_get($remote_url);
-        $response_code = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
-        $js = ($response_code >= 200 && $response_code < 300) ? wp_remote_retrieve_body($response) : '';
-
-        if (defined('CCPUZ_DEBUG')) {
-            if (is_wp_error($response)) {
-                ccpuz_log("ccpuz_applet ERROR: wp_remote_get failed: " . $response->get_error_message());
-            } else {
-                ccpuz_log("ccpuz_applet: HTTP response code: $response_code");
-            }
-        }
-
-        if (defined('CCPUZ_DEBUG')) {
-            ccpuz_log("ccpuz_applet: Downloaded content length: " . strlen($js) . " bytes");
-            ccpuz_log("ccpuz_applet: Content preview: " . substr($js, 0, 100) . "...");
-        }
-
-        $created_path = !empty($js) ? wp_mkdir_p($path) : false;
-        if (!empty($js) && $created_path) {
-            $result = ccpuz_put_contents($file, $js);
-            $version_result = $result !== false ? ccpuz_put_contents($version_file, CCPUZ_VERSION) : false;
-            if (defined('CCPUZ_DEBUG')) {
-                if ($result === false) {
-                    ccpuz_log("ccpuz_applet ERROR: file_put_contents failed for $file");
-                } else {
-                    ccpuz_log("ccpuz_applet SUCCESS: Wrote $result bytes to $file");
-                }
-            }
-            if ($result !== false && $version_result !== false) {
-                if (defined('CCPUZ_DEBUG'))
-                    ccpuz_log("<ccpuz_applet file = $file");
-                return $local_url;
-            }
-            if (defined('CCPUZ_DEBUG'))
-                ccpuz_log("ccpuz_applet: Falling back to remote applet URL after local write/version failure " . $remote_url);
-            return $remote_url;
-        } else {
-            if (defined('CCPUZ_DEBUG')) {
-                ccpuz_log("ccpuz_applet ERROR: js empty=" . (empty($js) ? 'YES' : 'NO') . ", mkdir_p success=" . ($created_path ? 'YES' : 'NO'));
-            }
-            if (file_exists($file)) {
-                if (defined('CCPUZ_DEBUG'))
-                    ccpuz_log("ccpuz_applet: Reusing existing local applet after refresh failure $file");
-                return $local_url;
-            }
-            if (defined('CCPUZ_DEBUG'))
-                ccpuz_log("ccpuz_applet: Falling back to remote applet URL " . $remote_url);
-            return $remote_url;
-        }
-    } else {
+    // Refresh path (upload/save only): skip the download when the cache already
+    // matches the current plugin version.
+    $cached_version = $have_local ? trim((string) ccpuz_get_contents($version_file)) : '';
+    if ($have_local && $cached_version === CCPUZ_VERSION) {
         if (defined('CCPUZ_DEBUG'))
-            ccpuz_log("ccpuz_applet: Download SKIPPED because uploadVersion=FALSE (debug mode is enabled)");
+            ccpuz_log("<ccpuz_applet cache current ($cached_version) -> $local_url");
+        return $local_url;
     }
 
     if (defined('CCPUZ_DEBUG'))
-        ccpuz_log("<ccpuz_applet file = $file");
-    return $local_url;
+        ccpuz_log("ccpuz_applet: refreshing (cached='$cached_version' current=" . CCPUZ_VERSION . ") from $remote_url");
+
+    $response = wp_safe_remote_get($remote_url);
+    $response_code = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
+    $js = ($response_code >= 200 && $response_code < 300) ? wp_remote_retrieve_body($response) : '';
+
+    if (defined('CCPUZ_DEBUG')) {
+        if (is_wp_error($response)) {
+            ccpuz_log("ccpuz_applet ERROR: wp_remote_get failed: " . $response->get_error_message());
+        } else {
+            ccpuz_log("ccpuz_applet: HTTP $response_code, body " . strlen($js) . " bytes");
+        }
+    }
+
+    $created_path = !empty($js) ? wp_mkdir_p($path) : false;
+    if (!empty($js) && $created_path) {
+        $result = ccpuz_put_contents($file, $js);
+        $version_result = $result !== false ? ccpuz_put_contents($version_file, CCPUZ_VERSION) : false;
+        if ($result !== false && $version_result !== false) {
+            if (defined('CCPUZ_DEBUG'))
+                ccpuz_log("<ccpuz_applet refreshed -> $file");
+            return $local_url;
+        }
+        if (defined('CCPUZ_DEBUG'))
+            ccpuz_log("ccpuz_applet ERROR: local write/version failed for $file");
+    } else if (defined('CCPUZ_DEBUG')) {
+        ccpuz_log("ccpuz_applet ERROR: js empty=" . (empty($js) ? 'YES' : 'NO') . ", mkdir_p=" . ($created_path ? 'YES' : 'NO'));
+    }
+
+    // Download or write failed: reuse a stale local copy if we have one, else
+    // let the browser load the remote applet directly.
+    if ($have_local) {
+        if (defined('CCPUZ_DEBUG'))
+            ccpuz_log("<ccpuz_applet reuse existing local -> $local_url");
+        return $local_url;
+    }
+    if (defined('CCPUZ_DEBUG'))
+        ccpuz_log("<ccpuz_applet remote fallback -> $remote_url");
+    return $remote_url;
 }
 
 add_action('save_post', 'ccpuz_save_postdata');
@@ -193,7 +199,7 @@ function ccpuz_save_postdata($post_id)
                     ccpuz_log("7.ccpuz_save_postdata post_id = $post_id");
 
                 ### adding custom fields
-                ccpuz_applet();
+                ccpuz_applet(true);
                 update_post_meta($post_id, 'ccpuz_js_run', $script);
                 update_post_meta($post_id, 'ccpuz_js_url', $url);
                 update_post_meta($post_id, 'ccpuz_url_upload_field', $puzzle_page_url);
@@ -257,7 +263,7 @@ function ccpuz_save_postdata($post_id)
                     exit;
                 }
                 $url = $file_url;
-                ccpuz_applet();
+                ccpuz_applet(true);
                 if ($script !== null) {
                     update_post_meta($post_id, 'ccpuz_js_run', $script);
                 }

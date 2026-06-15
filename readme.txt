@@ -4,7 +4,7 @@ Donate link: https://www.wordwebsoftware.com/
 Tags: puzzle,crossword,sudoku,wordsearch
 Requires at least: 6.3
 Tested up to: 7.0
-Stable tag: 14.6
+Stable tag: 14.7
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -40,6 +40,10 @@ exported puzzles on one web site.
 3. In WordPress 5 and higher add a crossword block to insert the puzzle
 
 == Changelog ==
+
+= 14.7 =
+* WordPress 7.0 editor fixes: block toolbar (settings/align) restored, puzzle preview can be test-played, Delete works, and the preview iframe now sizes to the puzzle once it finishes drawing.
+  Fix: crossword puzzles saved by older versions (where the block had no wrapper class) no longer show as an "invalid block" when editing the post in WordPress 7.0.
 
 = 14.6 =
 * WordPress 7.0 iframe editor compatibility: block now uses API v3 and WP component Modal.

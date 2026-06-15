@@ -55,6 +55,23 @@ if (!function_exists('ccpuz_put_contents')) {
     }
 }
 
+if (!function_exists('ccpuz_get_contents')) {
+    function ccpuz_get_contents($file)
+    {
+        if (!file_exists($file)) {
+            return false;
+        }
+        if (ccpuz_fs_init()) {
+            global $wp_filesystem;
+            $result = $wp_filesystem->get_contents($file);
+            if ($result !== false) {
+                return $result;
+            }
+        }
+        return @file_get_contents($file);
+    }
+}
+
 if (!function_exists('ccpuz_chmod')) {
     function ccpuz_chmod($file, $mode)
     {

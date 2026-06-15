@@ -7,10 +7,13 @@
     var useRef = element.useRef;
     var useState = element.useState;
     var useBlockProps = blockEditor.useBlockProps;
+    var BlockControls = blockEditor.BlockControls;
     var Button = components.Button;
     var Modal = components.Modal;
     var Notice = components.Notice;
     var Spinner = components.Spinner;
+    var ToolbarGroup = components.ToolbarGroup;
+    var ToolbarButton = components.ToolbarButton;
     var useRefEffect = compose && compose.useRefEffect ? compose.useRefEffect : null;
 
     function getContextWindow(rootElement) {
@@ -53,6 +56,42 @@
         return 0;
     }
 
+    // True when the given block is the one most recently inserted into the
+    // editor this session (via the inserter / "+" button), as opposed to a
+    // block parsed from the post's saved content on load. Used so that adding a
+    // fresh block to a post that already has a saved puzzle still prompts for a
+    // new upload instead of silently showing the previously-uploaded puzzle.
+    function blockWasJustInserted(clientId) {
+        var blockEditorStore;
+        var insertedIds;
+
+        if (!clientId || !wpData || !wpData.select) {
+            return false;
+        }
+
+        try {
+            blockEditorStore = wpData.select('core/block-editor');
+            if (!blockEditorStore) {
+                return false;
+            }
+
+            if (blockEditorStore.getLastInsertedBlocksClientIds) {
+                insertedIds = blockEditorStore.getLastInsertedBlocksClientIds();
+                if (insertedIds && insertedIds.indexOf(clientId) !== -1) {
+                    return true;
+                }
+            }
+
+            if (blockEditorStore.wasBlockJustInserted) {
+                return !!blockEditorStore.wasBlockJustInserted(clientId);
+            }
+        } catch (error) {
+            return false;
+        }
+
+        return false;
+    }
+
     function requestHtml(rootElement, formData) {
         var contextWindow = getContextWindow(rootElement);
         var fetchFn = contextWindow.fetch ? contextWindow.fetch.bind(contextWindow) : window.fetch.bind(window);
@@ -78,39 +117,100 @@
             + '&ccpuz_nonce=' + encodeURIComponent(ajax_object.nonce);
     }
 
-    function resizePreviewIframe(iframeElement) {
+    function measureIframeHeight(iframeElement) {
         if (!iframeElement) {
             return;
         }
 
-        iframeElement.addEventListener('load', function () {
-            try {
-                var iframeDoc = iframeElement.contentDocument || (iframeElement.contentWindow && iframeElement.contentWindow.document);
-                var height = 0;
+        try {
+            var iframeDoc = iframeElement.contentDocument || (iframeElement.contentWindow && iframeElement.contentWindow.document);
+            var height = 0;
 
-                if (!iframeDoc) {
-                    return;
-                }
-
-                if (iframeDoc.body && iframeDoc.body.scrollHeight) {
-                    height = iframeDoc.body.scrollHeight;
-                }
-
-                if (!height && iframeDoc.documentElement && iframeDoc.documentElement.scrollHeight) {
-                    height = iframeDoc.documentElement.scrollHeight;
-                }
-
-                if (!height && iframeDoc.body && iframeDoc.body.getBoundingClientRect) {
-                    height = iframeDoc.body.getBoundingClientRect().height;
-                }
-
-                if (height) {
-                    iframeElement.style.height = (height + 20) + 'px';
-                }
-            } catch (error) {
-                console.error('Error resizing iframe:', error);
+            if (!iframeDoc) {
+                return;
             }
-        }, { once: true });
+
+            if (iframeDoc.body && iframeDoc.body.scrollHeight) {
+                height = iframeDoc.body.scrollHeight;
+            }
+
+            if (!height && iframeDoc.documentElement && iframeDoc.documentElement.scrollHeight) {
+                height = iframeDoc.documentElement.scrollHeight;
+            }
+
+            if (!height && iframeDoc.body && iframeDoc.body.getBoundingClientRect) {
+                height = iframeDoc.body.getBoundingClientRect().height;
+            }
+
+            if (height) {
+                iframeElement.style.height = (height + 20) + 'px';
+            }
+        } catch (error) {
+            console.error('Error resizing iframe:', error);
+        }
+    }
+
+    // The Crossword Compiler applet draws the puzzle (Raphael/SVG) *after* the
+    // iframe's load event fires, so the document keeps growing once load has
+    // already happened. Measuring only on load therefore captures a too-short
+    // intermediate height (the bug seen when adding a fresh puzzle). Observe the
+    // iframe's inner content so we re-measure when the applet finishes drawing
+    // and whenever it reflows (alignment/width changes), with a few timed
+    // fallbacks for browsers without ResizeObserver or a late first paint.
+    function observeIframe(rootElement, iframeElement) {
+        var contextWindow = getContextWindow(rootElement);
+        var iframeWindow = iframeElement.contentWindow;
+        var iframeDoc = iframeElement.contentDocument || (iframeWindow && iframeWindow.document);
+        var ResizeObserverCtor = (iframeWindow && iframeWindow.ResizeObserver)
+            || contextWindow.ResizeObserver
+            || window.ResizeObserver;
+        var observeTarget = iframeDoc ? (iframeDoc.body || iframeDoc.documentElement) : null;
+
+        if (ResizeObserverCtor && observeTarget && !iframeElement.ccpuzResizeObserver) {
+            iframeElement.ccpuzResizeObserver = new ResizeObserverCtor(function () {
+                measureIframeHeight(iframeElement);
+            });
+            // Observing <body> (auto-height = content height) rather than the
+            // iframe element avoids a grow→re-measure→grow feedback loop.
+            iframeElement.ccpuzResizeObserver.observe(observeTarget);
+        }
+
+        // Clear any timers left from a previous observeIframe on this same
+        // element, then schedule fresh fallbacks. IDs are stored so
+        // teardownIframe can cancel them when the preview is rebuilt/unmounted.
+        if (iframeElement.ccpuzTimers) {
+            iframeElement.ccpuzTimers.forEach(function (id) {
+                contextWindow.clearTimeout(id);
+            });
+        }
+        iframeElement.ccpuzTimers = [150, 400, 800, 1500].map(function (delay) {
+            return contextWindow.setTimeout(function () {
+                measureIframeHeight(iframeElement);
+            }, delay);
+        });
+    }
+
+    // Stop the ResizeObserver and cancel the fallback timers attached to a
+    // preview iframe before it is detached, so neither keeps firing against an
+    // orphaned iframe across repeated re-previews / saves, or after the block
+    // is removed. Safe to call more than once on the same element.
+    function teardownIframe(rootElement, iframeElement) {
+        if (!iframeElement) {
+            return;
+        }
+        if (iframeElement.ccpuzResizeObserver) {
+            try {
+                iframeElement.ccpuzResizeObserver.disconnect();
+            } catch (error) {}
+            iframeElement.ccpuzResizeObserver = null;
+        }
+        if (iframeElement.ccpuzTimers) {
+            var contextWindow = getContextWindow(rootElement);
+            iframeElement.ccpuzTimers.forEach(function (id) {
+                contextWindow.clearTimeout(id);
+            });
+            iframeElement.ccpuzTimers = null;
+        }
     }
 
     function loadPreview(rootElement) {
@@ -127,6 +227,8 @@
         }
 
         previewContainer.style.overflow = 'hidden';
+        // Tear down the previous preview's observer/timers before detaching it.
+        teardownIframe(rootElement, previewContainer.querySelector('.ccpuz_preview_iframe'));
         previewContainer.innerHTML = '';
 
         iframeElement = rootElement.ownerDocument.createElement('iframe');
@@ -134,8 +236,13 @@
         iframeElement.src = buildPreviewUrl();
         iframeElement.style.width = '100%';
         iframeElement.setAttribute('frameborder', '0');
+        iframeElement.setAttribute('scrolling', 'no');
 
-        resizePreviewIframe(iframeElement);
+        iframeElement.addEventListener('load', function () {
+            measureIframeHeight(iframeElement);
+            observeIframe(rootElement, iframeElement);
+        });
+
         previewContainer.appendChild(iframeElement);
     }
 
@@ -164,34 +271,23 @@
         }
     }
 
+    // A grid icon that inherits the surrounding text colour, so it stays
+    // visible both in the inserter and on the (light) block toolbar. The old
+    // icon filled its cells with #fff, which rendered invisible on white.
     function crosswordIcon() {
         return el('svg',
             {
                 xmlns: 'http://www.w3.org/2000/svg',
-                viewBox: '0 0 512 512'
+                viewBox: '0 0 24 24',
+                width: 24,
+                height: 24,
+                'aria-hidden': 'true',
+                focusable: 'false'
             },
             el('path', {
-                d: 'M.35.78h510.22V511H.35z',
-                stroke: '#221f20',
-                strokeLinejoin: 'round',
-                strokeWidth: '1.78'
-            }),
-            el('path', {
-                d: 'M23.87,20.55h99.79V118H23.87Zm242.36,0h99.69V118H266.23Zm121.13,0h99.7V118h-99.7ZM23.87,144.94h99.79v97.52H23.87Zm121.23,0h99.69v97.52H145.1Zm242.26,0h99.7v97.52h-99.7ZM145.1,269.43h99.69v97.42H145.1Zm121.13,0h99.69v97.42H266.23ZM23.87,393.83h99.79v97.42H23.87Zm242.36,0h99.69v97.42H266.23Zm121.13,0h99.7v97.42h-99.7Z',
-                fill: '#fff',
+                d: 'M3 3h18v18H3V3Zm1.5 1.5v4.5h4.5V4.5H4.5Zm6 0v4.5H15V4.5h-4.5Zm6 0v4.5h3V4.5h-3Zm-12 6V15h4.5v-4.5H4.5Zm6 0V15H15v-4.5h-4.5Zm6 0V15h3v-4.5h-3Zm-12 6v3h4.5v-3H4.5Zm6 0v3H15v-3h-4.5Zm6 0v3h3v-3h-3Z',
+                fill: 'currentColor',
                 fillRule: 'evenodd'
-            })
-        );
-    }
-
-    function widthIcon() {
-        return el('svg',
-            {
-                xmlns: 'http://www.w3.org/2000/svg',
-                viewBox: '0 0 24 24'
-            },
-            el('path', {
-                d: 'M4 6.75h16v1.5H4v-1.5Zm0 4.5h16v1.5H4v-1.5Zm0 4.5h16v1.5H4v-1.5Z'
             })
         );
     }
@@ -215,12 +311,37 @@
             }
         },
         edit: function (props) {
-            var blockProps = useBlockProps({
-                className: 'ccpuz_preview_container'
-            });
             var rootElementRef = useRef(null);
             var modalBodyRef = useRef(null);
             var autoOpenedRef = useRef(false);
+            var _useState = useState(false);
+            var isModalOpen = _useState[0];
+            var setIsModalOpen = _useState[1];
+            var _useState2 = useState('');
+            var formHtml = _useState2[0];
+            var setFormHtml = _useState2[1];
+            var _useState3 = useState('');
+            var errorMessage = _useState3[0];
+            var setErrorMessage = _useState3[1];
+            var _useState4 = useState(false);
+            var isLoadingForm = _useState4[0];
+            var setIsLoadingForm = _useState4[1];
+            var _useState5 = useState(false);
+            var isSaving = _useState5[0];
+            var setIsSaving = _useState5[1];
+            var _useState6 = useState(0);
+            var previewVersion = _useState6[0];
+            var setPreviewVersion = _useState6[1];
+            // A freshly-inserted block prompts for a puzzle even when the post
+            // already has one saved in its meta — otherwise adding a block
+            // (e.g. after deleting the old one) would silently show the
+            // previously-uploaded puzzle and never offer the upload dialog.
+            // Blocks parsed from saved content keep showing the saved puzzle.
+            var _useState7 = useState(function () {
+                return !!ajax_object.has_saved_puzzle && !blockWasJustInserted(props.clientId);
+            });
+            var hasSavedPuzzle = _useState7[0];
+            var setHasSavedPuzzle = _useState7[1];
             var rootRef = useRefEffect ? useRefEffect(function (node) {
                 rootElementRef.current = node;
                 if (hasSavedPuzzle) {
@@ -244,44 +365,30 @@
                     rootElementRef.current = null;
                 }
             };
-            var _useState = useState(false);
-            var isModalOpen = _useState[0];
-            var setIsModalOpen = _useState[1];
-            var _useState2 = useState('');
-            var formHtml = _useState2[0];
-            var setFormHtml = _useState2[1];
-            var _useState3 = useState('');
-            var errorMessage = _useState3[0];
-            var setErrorMessage = _useState3[1];
-            var _useState4 = useState(false);
-            var isLoadingForm = _useState4[0];
-            var setIsLoadingForm = _useState4[1];
-            var _useState5 = useState(false);
-            var isSaving = _useState5[0];
-            var setIsSaving = _useState5[1];
-            var _useState6 = useState(0);
-            var previewVersion = _useState6[0];
-            var setPreviewVersion = _useState6[1];
-            var _useState7 = useState(!!ajax_object.has_saved_puzzle);
-            var hasSavedPuzzle = _useState7[0];
-            var setHasSavedPuzzle = _useState7[1];
-            var _useState8 = useState(false);
-            var isWidthMenuOpen = _useState8[0];
-            var setIsWidthMenuOpen = _useState8[1];
-
-            blockProps.ref = rootRef;
+            // Pass our ref *into* useBlockProps so it is merged with the ref
+            // Gutenberg uses to register the block node (data-block, focus,
+            // contextual toolbar, keyboard delete). Overwriting blockProps.ref
+            // instead drops that registration entirely.
+            var blockProps = useBlockProps({
+                className: 'ccpuz_preview_container',
+                ref: rootRef
+            });
 
             useEffect(function () {
-                if (hasSavedPuzzle && rootElementRef.current) {
-                    loadPreview(rootElementRef.current);
+                var root = rootElementRef.current;
+                if (hasSavedPuzzle && root) {
+                    loadPreview(root);
                 }
+                // Tear down the preview iframe's observer/timers when the block
+                // unmounts (or before the next re-preview). The captured `root`
+                // is used so teardown still works if the node ref is cleared
+                // first during unmount.
+                return function () {
+                    if (root) {
+                        teardownIframe(root, root.querySelector('.ccpuz_preview_iframe'));
+                    }
+                };
             }, [hasSavedPuzzle, previewVersion]);
-
-            useEffect(function () {
-                if (!props.isSelected && isWidthMenuOpen) {
-                    setIsWidthMenuOpen(false);
-                }
-            }, [props.isSelected, isWidthMenuOpen]);
 
             useEffect(function () {
                 var methodField;
@@ -308,9 +415,9 @@
                 };
             }, [isModalOpen, formHtml]);
 
-            function openSettingsDialog(triggerElement) {
+            function openSettingsDialog() {
                 var formData;
-                var contextElement = rootElementRef.current || triggerElement || null;
+                var contextElement = rootElementRef.current || null;
 
                 if (isLoadingForm) {
                     return;
@@ -335,6 +442,9 @@
                 });
             }
 
+            // Auto-open the settings dialog the first time an empty block is
+            // selected. Blocks that already have a saved puzzle are opened on
+            // demand from the toolbar button instead.
             useEffect(function () {
                 if (
                     props.isSelected
@@ -416,74 +526,26 @@
                 });
             }
 
-            function handleSettingsTrigger(event) {
-                if (event) {
-                    event.preventDefault();
-                    event.stopPropagation();
-
-                    if (!rootElementRef.current && event.currentTarget && event.currentTarget.closest) {
-                        rootElementRef.current = event.currentTarget.closest('.ccpuz_preview_container');
-                    }
-                }
-
-                openSettingsDialog(event ? event.currentTarget : null);
-            }
-
-            function selectCurrentBlock(event) {
-                var blockEditorStore;
-
-                if (event) {
-                    if (!rootElementRef.current && event.currentTarget && event.currentTarget.closest) {
-                        rootElementRef.current = event.currentTarget.closest('.ccpuz_preview_container');
-                    }
-                }
-
-                if (wpData && wpData.dispatch && props.clientId) {
-                    blockEditorStore = wpData.dispatch('core/block-editor');
-                    if (blockEditorStore && blockEditorStore.selectBlock) {
-                        blockEditorStore.selectBlock(props.clientId);
-                    }
-                }
-            }
-
-            function updateWidth(nextAlign) {
-                props.setAttributes({
-                    align: nextAlign || ''
-                });
-            }
-
-            function chooseWidth(event, nextAlign) {
-                event.preventDefault();
-                event.stopPropagation();
-                updateWidth(nextAlign);
-                setIsWidthMenuOpen(false);
-            }
-
-            function renderWidthOption(value, label) {
-                var isActive = props.attributes.align === value || (!props.attributes.align && value === '');
-
-                return el('button', {
-                    type: 'button',
-                    className: 'ccpuz_width_option' + (isActive ? ' is-active' : ''),
-                    role: 'menuitemradio',
-                    'aria-checked': isActive ? 'true' : 'false',
-                    onClick: function (event) {
-                        chooseWidth(event, value);
-                    }
-                }, label);
-            }
-
-            blockProps.onClick = function (event) {
-                if (event.target && event.target.closest && event.target.closest('.ccpuz_editor_chrome')) {
-                    return;
-                }
-
-                selectCurrentBlock(event);
-            };
-
             return el(
                 Fragment,
                 {},
+                el(
+                    BlockControls,
+                    {},
+                    el(
+                        ToolbarGroup,
+                        {},
+                        // A gear (distinct from the block-switcher icon, which
+                        // is the block's own crossword grid) so the two toolbar
+                        // items aren't confused for duplicates.
+                        el(ToolbarButton, {
+                            icon: 'admin-settings',
+                            label: hasSavedPuzzle ? 'Edit crossword puzzle' : 'Add crossword puzzle',
+                            onClick: openSettingsDialog,
+                            disabled: isLoadingForm || isSaving
+                        })
+                    )
+                ),
                 el(
                     'div',
                     blockProps,
@@ -492,66 +554,17 @@
                         isDismissible: false
                     }, errorMessage) : null,
                     el('div', {
-                        className: 'ccpuz_editor_chrome',
-                        onMouseDown: function (event) {
-                            event.stopPropagation();
-                        },
-                        onClick: function (event) {
-                            event.stopPropagation();
-                        }
-                    },
-                    el('button', {
-                        type: 'button',
-                        className: 'ccpuz_preview_button',
-                        'aria-label': 'Select crossword block',
-                        title: 'Select crossword block',
-                        onClick: function (event) {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            selectCurrentBlock(event);
-                        }
-                    }, el('img', {
-                        className: 'ccpuz_preview_img',
-                        src: ajax_object.plugin_url + 'modules/images/logo.svg',
-                        alt: ''
-                    })),
-                    props.isSelected ? el('div', {
-                        className: 'ccpuz_inline_toolbar'
-                    },
-                    el('div', {
-                        className: 'ccpuz_width_menu_wrap'
-                    },
-                    el('button', {
-                        type: 'button',
-                        className: 'ccpuz_inline_button',
-                        'aria-expanded': isWidthMenuOpen ? 'true' : 'false',
-                        'aria-haspopup': 'menu',
-                        'aria-label': 'Width',
-                        title: 'Width',
-                        onClick: function (event) {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            setIsWidthMenuOpen(!isWidthMenuOpen);
-                        }
-                    }, widthIcon()),
-                    isWidthMenuOpen ? el('div', {
-                        className: 'ccpuz_width_menu',
-                        role: 'menu'
-                    },
-                    renderWidthOption('', 'Default width'),
-                    renderWidthOption('wide', 'Wide width'),
-                    renderWidthOption('full', 'Full width')) : null),
-                    el('button', {
-                        type: 'button',
-                        className: 'ccpuz_inline_button',
-                        'aria-label': 'Crossword settings',
-                        title: 'Crossword settings',
-                        disabled: isLoadingForm || isSaving,
-                        onClick: handleSettingsTrigger
-                    }, crosswordIcon())) : null),
-                    el('div', {
                         className: 'ccpuz_preview_div'
-                    }, hasSavedPuzzle ? null : 'Select a crossword URL or upload files to load a preview.')
+                    }, hasSavedPuzzle ? null : 'Select a crossword URL or upload files to load a preview.'),
+                    // While the block is not selected, a transparent overlay sits
+                    // over the preview iframe so the first click selects (and
+                    // focuses) the block — which is what makes Backspace/Delete
+                    // remove it. Once selected the overlay is gone, leaving the
+                    // iframe fully interactive so the puzzle can be test-played.
+                    (!props.isSelected && hasSavedPuzzle) ? el('div', {
+                        className: 'ccpuz_block_overlay',
+                        'aria-hidden': 'true'
+                    }) : null
                 ),
                 isModalOpen ? el(
                     Modal,
@@ -598,13 +611,22 @@
             return element.createElement('div', blockProps, '[crossword]');
         },
 
+        // Posts created by older plugin versions stored the shortcode in a bare
+        // wrapper with no generated class (`<div>[crossword]</div>` or
+        // `<p>[crossword]</p>`). apiVersion: 2 is required on these deprecations:
+        // without it they default to apiVersion 1, where the block framework
+        // auto-adds the `wp-block-crossword-crossword-block` class to the save
+        // root — so they'd serialize *with* a class and never match the bare
+        // legacy markup, leaving those old posts showing as "invalid block".
         deprecated: [
             {
+                apiVersion: 2,
                 save: function () {
                     return element.createElement('div', {}, '[crossword]');
                 }
             },
             {
+                apiVersion: 2,
                 save: function () {
                     return element.createElement('p', {}, '[crossword]');
                 }
