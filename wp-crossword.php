@@ -4,7 +4,7 @@
   Plugin Name: Crossword Compiler Puzzles
   Plugin URI: https://www.crossword-compiler.com/wordpress.html
   Description: Add interactive puzzles to your pages, taking content from existing crossword.info web page or uploading from files produced by Crossword Compiler.
-  Version: 14.7
+  Version: 14.8
   License: GPLv2 or later
   Author: WordWeb Software
  */
@@ -20,86 +20,118 @@ if (!defined('ABSPATH')) {
 // When debug mode is enabled, you'll see an admin notice with debug links
 
 
-define('CCPUZ_VERSION', '14.7');
+define('CCPUZ_VERSION', '14.8');
 define('CCPUZ_URL', plugin_dir_url(__FILE__));
 define('CCPUZ_remote', 'https://uk.wordwebsoftware.com/applet/crosswordCompilerResp.js');
 define('CCPUZ_local', 'crosswordCompiler.js');
 
-function ccpuz_log($msg)
+// The crosswordCompilerResp.js applet dropped its raphael.js dependency as of
+// this plugin version. A site's cached local copy of the applet is only
+// refreshed when it's re-downloaded (see ccpuz_applet() in meta_box.php), so
+// we can't assume every install is already on the raphael-free build just
+// because the plugin itself was updated -- see ccpuz_applet_asset().
+define('CCPUZ_RAPHAEL_FREE_SINCE', '14.8');
+
+function ccpuz_debug_log_file()
 {
-    if (!defined("CCPUZ_DEBUG") || (isset($_REQUEST["action"]) && ($_REQUEST["action"] == "heartbeat")))
-        return; // ignore heartbeat & cron ajax calls
-
-    $log = str_replace('/', DIRECTORY_SEPARATOR, plugin_dir_path(__FILE__)) . "debug.log";
-    $cur_retry = 1;
-
-    // Initialize WP_Filesystem
-    global $wp_filesystem;
-    if (empty($wp_filesystem)) {
-        require_once(ABSPATH . '/wp-admin/includes/file.php');
-        WP_Filesystem();
+    $temp_dir = realpath(sys_get_temp_dir());
+    if ($temp_dir === false) {
+        return false;
     }
 
-    // If WP_Filesystem failed to initialize, try direct file operations as fallback
-    if (empty($wp_filesystem)) {
-        error_log("CCPUZ: WP_Filesystem failed to initialize, using direct file operations");
-        $timestamp = gmdate('Y-m-d H:i:s');
-        $log_entry = "[$timestamp] $msg (via direct file ops)\n";
-        file_put_contents($log, $log_entry, FILE_APPEND | LOCK_EX);
-        @chmod($log, defined('FS_CHMOD_FILE') ? FS_CHMOD_FILE : 0644);
+    $document_root = empty($_SERVER['DOCUMENT_ROOT']) ? false : realpath($_SERVER['DOCUMENT_ROOT']);
+    $web_root = trailingslashit(wp_normalize_path($document_root ?: ABSPATH));
+    $temp_dir = trailingslashit(wp_normalize_path($temp_dir));
+    if (stripos($temp_dir, $web_root) === 0) {
+        return false;
+    }
+
+    // CLI and web requests can run as different users with separate private logs.
+    $user_id = function_exists('posix_geteuid') ? posix_geteuid() : '';
+    $site = ABSPATH . '|' . get_current_blog_id() . '|' . $user_id;
+    $directory_key = hash_hmac('sha256', $site, defined('AUTH_KEY') ? AUTH_KEY : '');
+    return $temp_dir . 'wp-crossword-' . $directory_key . '/debug.log';
+}
+
+function ccpuz_debug_log_filesystem()
+{
+    // The PHP temporary directory is local even if WordPress updates use FTP.
+    require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-base.php';
+    require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-direct.php';
+
+    return new WP_Filesystem_Direct(null);
+}
+
+function ccpuz_debug_log_is_private($log, $filesystem)
+{
+    $directory = dirname($log);
+    return $filesystem->is_dir($directory)
+        && !is_link($directory)
+        && !is_link($log)
+        && (DIRECTORY_SEPARATOR === '\\' || $filesystem->getchmod($directory) === '700');
+}
+
+function ccpuz_log($msg)
+{
+    if (!defined('CCPUZ_DEBUG') || (isset($_REQUEST['action']) && $_REQUEST['action'] === 'heartbeat')) {
         return;
     }
 
-    while ($cur_retry <= 10) {
-        // Check file size and rotate if too large (10MB limit)
-        if ($wp_filesystem->exists($log) && $wp_filesystem->size($log) > 10 * 1024 * 1024) {
-            $backup_log = $log . '.old';
-            if ($wp_filesystem->exists($backup_log)) {
-                $wp_filesystem->delete($backup_log);
-            }
-            $wp_filesystem->move($log, $backup_log);
+    $log = ccpuz_debug_log_file();
+    if ($log === false) {
+        return;
+    }
+    $filesystem = ccpuz_debug_log_filesystem();
+    $directory = dirname($log);
+    if (!$filesystem->is_dir($directory) && !is_link($directory)) {
+        $filesystem->mkdir($directory, 0700);
+    }
+    if (!ccpuz_debug_log_is_private($log, $filesystem) || is_link($log . '.lock')) {
+        return;
+    }
+
+    $timestamp = gmdate('Y-m-d H:i:s');
+    $user_ip = isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : 'unknown';
+    $request_uri = isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : 'unknown';
+    $log_entry = "[$timestamp] $msg\n  IP: $user_ip | URI: $request_uri\n";
+
+    if (!empty($_POST) && !isset($GLOBALS['ccpuz_log_post_done'])) {
+        $relevant_post = array_intersect_key($_POST, array_flip(array('crossword_method', 'ccpuz_url_upload_field', 'action', 'post_id')));
+        if (!empty($relevant_post)) {
+            $log_entry .= '  POST: ' . wp_json_encode($relevant_post) . "\n";
+        }
+        $GLOBALS['ccpuz_log_post_done'] = 1;
+    }
+    $log_entry .= "\n";
+
+    // Serialize rotation and appends. WP_Filesystem has no file-locking API.
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Open the lock file only; the debug log uses WP_Filesystem where supported.
+    $lock = @fopen($log . '.lock', 'c');
+    if ($lock === false) {
+        return;
+    }
+
+    try {
+        if (!flock($lock, LOCK_EX)) {
+            return;
+        }
+        clearstatcache(true, $log);
+        if ($filesystem->is_file($log) && $filesystem->size($log) >= 10 * MB_IN_BYTES) {
+            $filesystem->move($log, $log . '.old', true);
         }
 
-        // Create a clean, readable log entry
-        $timestamp = gmdate('Y-m-d H:i:s');
-        $user_ip = isset($_SERVER["REMOTE_ADDR"]) ? $_SERVER["REMOTE_ADDR"] : 'unknown';
-        $request_uri = isset($_SERVER["REQUEST_URI"]) ? $_SERVER["REQUEST_URI"] : 'unknown';
-
-        $log_entry = "[$timestamp] $msg\n";
-        $log_entry .= "  IP: $user_ip | URI: $request_uri\n";
-
-        // Only log POST data for specific actions to avoid clutter
-        if (!empty($_POST) && !array_key_exists("ccpuz_log_post_done", $GLOBALS)) {
-            $relevant_post = array();
-            $relevant_keys = array('crossword_method', 'ccpuz_url_upload_field', 'action', 'post_id');
-            foreach ($relevant_keys as $key) {
-                if (isset($_POST[$key])) {
-                    $relevant_post[$key] = $_POST[$key];
-                }
+        $append = $filesystem->is_file($log);
+        if ($append || !$filesystem->put_contents($log, $log_entry, 0600)) {
+            // WP_Filesystem can replace a file. Use the local fallback to append.
+            $flags = $append ? FILE_APPEND | LOCK_EX : LOCK_EX;
+            if (file_put_contents($log, $log_entry, $flags) !== false && !$append) {
+                $filesystem->chmod($log, 0600);
             }
-            if (!empty($relevant_post)) {
-                $log_entry .= "  POST: " . json_encode($relevant_post) . "\n";
-            }
-            $GLOBALS["ccpuz_log_post_done"] = 1;
         }
-
-        $log_entry .= "\n";
-
-        // Get existing content first, then append
-        $existing_content = $wp_filesystem->exists($log) ? $wp_filesystem->get_contents($log) : '';
-        $new_content = $existing_content . $log_entry;
-
-        // Write the combined content
-        $write_result = $wp_filesystem->put_contents($log, $new_content);
-        if ($write_result) {
-            // Set proper file permissions using WordPress constants
-            $file_perms = defined('FS_CHMOD_FILE') ? FS_CHMOD_FILE : 0644;
-            $wp_filesystem->chmod($log, $file_perms);
-            break;
-        } else {
-            $cur_retry++;
-        }
-    } // retry;
+    } finally {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Closing the native lock handle releases the lock.
+        fclose($lock);
+    }
 }
 
 require_once('modules/meta_box.php');
@@ -120,21 +152,15 @@ function ccpuz_view_log_handler()
         wp_die('Unauthorized access');
     }
 
-    // Initialize WP_Filesystem
-    global $wp_filesystem;
-    if (empty($wp_filesystem)) {
-        require_once(ABSPATH . '/wp-admin/includes/file.php');
-        WP_Filesystem();
-    }
-
-    $log_file = str_replace('/', DIRECTORY_SEPARATOR, plugin_dir_path(__FILE__)) . "debug.log";
+    $log_file = ccpuz_debug_log_file();
+    $filesystem = ccpuz_debug_log_filesystem();
 
     header('Content-Type: text/plain; charset=utf-8');
 
     echo esc_html("=== CROSSWORD COMPILER DEBUG LOG ===\n\n");
 
-    if ($wp_filesystem->exists($log_file)) {
-        $content = $wp_filesystem->get_contents($log_file);
+    if ($log_file !== false && ccpuz_debug_log_is_private($log_file, $filesystem) && $filesystem->is_file($log_file)) {
+        $content = $filesystem->get_contents($log_file);
         if (!empty($content)) {
             // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- content is a plain text log file served as text/plain for admin viewing
             echo $content;

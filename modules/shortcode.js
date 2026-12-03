@@ -1,4 +1,4 @@
-jQuery(document).ready(function($) {
+jQuery(function($) {
     tinymce.create('tinymce.plugins.ccpuz_wpse72394_plugin', {
         init : function(ed, url) {
                 // Register command for when button is clicked
@@ -32,7 +32,7 @@ jQuery(document).ready(function($) {
                                         e.find('.ccpuz_file_class').show();
                                     }
                                 });
-                                e.find('#crossword_method').change();
+                                e.find('#crossword_method').trigger('change');
                             },
                             onSubmit: function(event) {
                                 var dialog = this;

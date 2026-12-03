@@ -124,30 +124,46 @@
 
         try {
             var iframeDoc = iframeElement.contentDocument || (iframeElement.contentWindow && iframeElement.contentWindow.document);
-            var height = 0;
+            var body = iframeDoc && iframeDoc.body;
 
-            if (!iframeDoc) {
+            if (!body) {
                 return;
             }
 
-            if (iframeDoc.body && iframeDoc.body.scrollHeight) {
-                height = iframeDoc.body.scrollHeight;
-            }
-
-            if (!height && iframeDoc.documentElement && iframeDoc.documentElement.scrollHeight) {
-                height = iframeDoc.documentElement.scrollHeight;
-            }
-
-            if (!height && iframeDoc.body && iframeDoc.body.getBoundingClientRect) {
-                height = iframeDoc.body.getBoundingClientRect().height;
-            }
-
-            if (height) {
-                iframeElement.style.height = (height + 20) + 'px';
-            }
+            var height = Math.max(body.scrollHeight, body.getBoundingClientRect().height);
+            iframeElement.style.height = (Math.ceil(height) + 20) + 'px';
         } catch (error) {
-            console.error('Error resizing iframe:', error);
+            // The WordPress 7.1 isolated editor can forbid direct child-frame
+            // access. Its postMessage height relay will handle that case.
         }
+    }
+
+    // WordPress 7.1 serves the editor canvas in an isolated iframe. Its child
+    // frames can consequently be cross-origin from the canvas's point of
+    // view, even when their URLs appear to share the site's origin. Reading a
+    // preview's contentDocument is then forbidden. The preview sends its own
+    // measurements with postMessage (see ccpuz_preview_local()); use those
+    // whenever they arrive, while retaining the direct measurement above for
+    // older WordPress versions and browsers where it is permitted.
+    function receivePreviewHeight(iframeElement, event) {
+        var data;
+        var height;
+
+        if (!iframeElement || event.source !== iframeElement.contentWindow) {
+            return;
+        }
+
+        data = event.data;
+        if (!data || data.type !== 'ccpuz-preview-height') {
+            return;
+        }
+
+        height = data.height;
+        if (typeof height !== 'number' || !isFinite(height) || height < 0) {
+            return;
+        }
+
+        iframeElement.style.height = (Math.ceil(height) + 20) + 'px';
     }
 
     // The Crossword Compiler applet draws the puzzle (Raphael/SVG) *after* the
@@ -160,11 +176,18 @@
     function observeIframe(rootElement, iframeElement) {
         var contextWindow = getContextWindow(rootElement);
         var iframeWindow = iframeElement.contentWindow;
-        var iframeDoc = iframeElement.contentDocument || (iframeWindow && iframeWindow.document);
-        var ResizeObserverCtor = (iframeWindow && iframeWindow.ResizeObserver)
-            || contextWindow.ResizeObserver
+        var iframeDoc = null;
+        var ResizeObserverCtor = contextWindow.ResizeObserver
             || window.ResizeObserver;
-        var observeTarget = iframeDoc ? (iframeDoc.body || iframeDoc.documentElement) : null;
+        var observeTarget;
+
+        try {
+            iframeDoc = iframeElement.contentDocument || (iframeWindow && iframeWindow.document);
+        } catch (error) {
+            // The 7.1 isolated editor blocks this access; postMessage supplies
+            // height updates instead.
+        }
+        observeTarget = iframeDoc ? (iframeDoc.body || iframeDoc.documentElement) : null;
 
         if (ResizeObserverCtor && observeTarget && !iframeElement.ccpuzResizeObserver) {
             iframeElement.ccpuzResizeObserver = new ResizeObserverCtor(function () {
@@ -211,6 +234,10 @@
             });
             iframeElement.ccpuzTimers = null;
         }
+        if (iframeElement.ccpuzMessageHandler) {
+            getContextWindow(rootElement).removeEventListener('message', iframeElement.ccpuzMessageHandler);
+            iframeElement.ccpuzMessageHandler = null;
+        }
     }
 
     function loadPreview(rootElement) {
@@ -237,6 +264,11 @@
         iframeElement.style.width = '100%';
         iframeElement.setAttribute('frameborder', '0');
         iframeElement.setAttribute('scrolling', 'no');
+
+        iframeElement.ccpuzMessageHandler = function (event) {
+            receivePreviewHeight(iframeElement, event);
+        };
+        getContextWindow(rootElement).addEventListener('message', iframeElement.ccpuzMessageHandler);
 
         iframeElement.addEventListener('load', function () {
             measureIframeHeight(iframeElement);

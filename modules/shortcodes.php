@@ -1,5 +1,9 @@
 <?php
 
+if (!defined('ABSPATH')) {
+    exit;
+}
+
 add_shortcode('crossword', 'ccpuz_shortcode_handler');
 
 //[crossword id="123"] or [crossword]

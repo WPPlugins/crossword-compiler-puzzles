@@ -35,21 +35,20 @@ if (!function_exists('ccpuz_put_contents')) {
     function ccpuz_put_contents($file, $contents)
     {
         $perm = defined('FS_CHMOD_FILE') ? FS_CHMOD_FILE : 0644;
-        if (!ccpuz_fs_init()) {
+        if (ccpuz_fs_init()) {
+            global $wp_filesystem;
+            $result = $wp_filesystem->put_contents($file, $contents, $perm);
+            if ($result !== false) {
+                return $result;
+            }
+        } else {
             error_log('CCPUZ: WP_Filesystem not available for write: ' . $file);
-            $result = file_put_contents($file, $contents, LOCK_EX);
-            if ($result !== false) {
-                @chmod($file, $perm);
-            }
-            return $result;
         }
-        global $wp_filesystem;
-        $result = $wp_filesystem->put_contents($file, $contents, $perm);
-        if ($result === false) {
-            $result = file_put_contents($file, $contents, LOCK_EX);
-            if ($result !== false) {
-                @chmod($file, $perm);
-            }
+
+        $result = file_put_contents($file, $contents, LOCK_EX);
+        if ($result !== false) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Apply the requested permissions to the local fallback write when WP_Filesystem cannot write the file.
+            @chmod($file, $perm);
         }
         return $result;
     }

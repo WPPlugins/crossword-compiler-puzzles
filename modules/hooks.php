@@ -30,7 +30,7 @@ function ccpuz_wpse72394_register_tinymce_plugin($plugin_array)
     if ($post == NULL)
         return $plugin_array;
 
-    $plugin_array['ccpuz_wpse72394_button'] = plugins_url('/shortcode.js', __FILE__);
+    $plugin_array['ccpuz_wpse72394_button'] = add_query_arg('ver', CCPUZ_VERSION, plugins_url('/shortcode.js', __FILE__));
     return $plugin_array;
 }
 
@@ -380,7 +380,7 @@ function ccpuz_clean_crossword_config($full_file_source)
 
 function ccpuz_generate_crossword_script($config)
 {
-    $template = '<script>jQuery(document).ready(function($) {' . "\n" .
+    $template = '<script>jQuery(function($) {' . "\n" .
         '    $("#CrosswordCompilerPuz").CrosswordCompiler(CrosswordPuzzleData, null, %s);' . "\n" .
         '});</script>';
 
@@ -429,22 +429,56 @@ function ccpuz_preview_local()
     $js_run = preg_replace('/jQuery\(\s*".entry-content"\s*\)\.attr\(\s*"class",\s*"entry-content puzzle"\s*\);/', '', $js_run);
     $has_puzzle_data = $post_id > 0 && $js_url !== '' && $js_run !== '';
 
-    $js_compiler_url = ccpuz_applet();
+    $applet = ccpuz_applet_asset();
     $jquery_url = includes_url('js/jquery/jquery.min.js');
     $js_url_2 = plugins_url('/inc/CrosswordCompilerApp/raphael.js', __FILE__);
+    // The 7.1 editor canvas is cross-origin isolated, so its nested preview
+    // iframe cannot always be measured directly by the block script. Let the
+    // preview report its height to its parent with postMessage instead. The
+    // parent validates the message source against its own iframe before using
+    // the value (see receivePreviewHeight() in gutenberg-crossword.js).
+    $height_relay = <<<'HTML'
+<script>
+(function () {
+    function sendHeight() {
+        var body = document.body;
+        // The document element's scroll height includes the iframe viewport.
+        // Measure the body so the preview can shrink as the puzzle reflows.
+        var height = Math.max(body.scrollHeight, body.getBoundingClientRect().height);
+        window.parent.postMessage({ type: 'ccpuz-preview-height', height: height }, '*');
+    }
+
+    function start() {
+        sendHeight();
+        if (window.ResizeObserver) {
+            new ResizeObserver(sendHeight).observe(document.body);
+        }
+        [150, 400, 800, 1500].forEach(function (delay) {
+            window.setTimeout(sendHeight, delay);
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', start);
+    } else {
+        start();
+    }
+}());
+</script>
+HTML;
 
     // For iframe content, we need to directly include scripts but with proper escaping
     // phpcs:disable WordPress.WP.EnqueuedResources.NonEnqueuedScript
     $res = "<!DOCTYPE html>\n<html>\n<head>\n"
         . '<meta name="viewport" content="width=device-width, initial-scale=1">' . "\n"
         . ($has_puzzle_data ? '<script src="' . esc_url($jquery_url) . '"></script>' . "\n" : '')
-        . ($has_puzzle_data ? '<script src="' . esc_url($js_url_2) . '"></script>' . "\n" : '')
-        . ($has_puzzle_data ? '<script src="' . esc_url($js_compiler_url) . '"></script>' . "\n" : '')
+        . ($has_puzzle_data && $applet['needs_raphael'] ? '<script src="' . esc_url($js_url_2) . '"></script>' . "\n" : '')
+        . ($has_puzzle_data ? '<script src="' . esc_url($applet['url']) . '"></script>' . "\n" : '')
         . ($has_puzzle_data ? '<script src="' . esc_url($js_url) . '"></script>' . "\n" : '')
         . '<style>#CurrentClueHint{visibility: hidden !important}</style>' . "\n"
         . ($has_puzzle_data ? $js_run . "\n" : '')
         . '</head>' . "\n"
-        . '<body><div class="entry-content"><div style="display:flex;width:100%"><div id="CrosswordCompilerPuz"></div></div></div></body>' . "\n"
+        . '<body><div class="entry-content"><div style="display:flex;width:100%"><div id="CrosswordCompilerPuz"></div></div></div>' . ($has_puzzle_data ? $height_relay : '') . '</body>' . "\n"
         . '</html>';
     // phpcs:enable WordPress.WP.EnqueuedResources.NonEnqueuedScript
 

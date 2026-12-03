@@ -1,7 +1,7 @@
 vex.defaultOptions.className = 'vex-theme-os';
-jQuery(document).ready(function($){
+jQuery(function($){
 
-  $('#crossword_method').change(function(){
+  $('#crossword_method').on('change', function(){
 	if( $('#crossword_method').val() == 'url' ){
 		$('.ccpuz_file_class').hide();
 		$('.ccpuz_url_class').show();
@@ -12,7 +12,7 @@ jQuery(document).ready(function($){
 		$('.ccpuz_file_class').show();
 	}
   })
-  $('#crossword_method').change();
+  $('#crossword_method').trigger('change');
   
   $('#post').attr('enctype', 'multipart/form-data');
   

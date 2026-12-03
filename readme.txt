@@ -3,8 +3,8 @@ Contributors: wordwebsoftware
 Donate link: https://www.wordwebsoftware.com/
 Tags: puzzle,crossword,sudoku,wordsearch
 Requires at least: 6.3
-Tested up to: 7.0
-Stable tag: 14.7
+Tested up to: 7.2
+Stable tag: 14.8
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -40,6 +40,9 @@ exported puzzles on one web site.
 3. In WordPress 5 and higher add a crossword block to insert the puzzle
 
 == Changelog ==
+
+= 14.8 =
+* The applet no longer requires raphael.js. raphael.js is now only loaded for sites whose locally cached applet copy hasn't been refreshed since this update; it's dropped automatically once that happens (on the next puzzle save).
 
 = 14.7 =
 * WordPress 7.0 editor fixes: block toolbar (settings/align) restored, puzzle preview can be test-played, Delete works, and the preview iframe now sizes to the puzzle once it finishes drawing.

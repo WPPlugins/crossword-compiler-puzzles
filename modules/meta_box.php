@@ -7,8 +7,13 @@ if (!defined('ABSPATH'))
 if (defined('CCPUZ_DEBUG'))
     ccpuz_log(">metabox.php");
 
-// Resolves the URL of the Crossword Compiler applet engine, and (only when
-// asked) refreshes the cached local copy from the applet host.
+function ccpuz_applet($force_refresh = false)
+{
+    $applet = ccpuz_applet_asset($force_refresh);
+    return $applet['url'];
+}
+
+// Resolve the applet URL and its dependencies from the same cache version.
 //
 // $force_refresh = false (display: front-end enqueue, editor preview) is
 // resolve-only and never makes a network request: it returns the cached local
@@ -19,7 +24,7 @@ if (defined('CCPUZ_DEBUG'))
 // records which CCPUZ_VERSION the cache was fetched for; we re-download only
 // when the cache is missing or that recorded version differs from the current
 // one. So a normal save with an up-to-date cache does no network I/O either.
-function ccpuz_applet($force_refresh = false)
+function ccpuz_applet_asset($force_refresh = false)
 {
     if (defined('CCPUZ_DEBUG'))
         ccpuz_log(">ccpuz_applet force_refresh=" . ($force_refresh ? 'YES' : 'NO'));
@@ -31,22 +36,26 @@ function ccpuz_applet($force_refresh = false)
     $version_file = $file . '.version';
     $remote_url = CCPUZ_remote . '?' . CCPUZ_VERSION;
 
-    $have_local = file_exists($file);
-
-    // Display callers must never trigger a blocking remote fetch on a page view.
-    if (!$force_refresh) {
-        if (defined('CCPUZ_DEBUG'))
-            ccpuz_log("<ccpuz_applet resolve-only -> " . ($have_local ? $local_url : $remote_url));
-        return $have_local ? $local_url : $remote_url;
+    $cached_version = '';
+    $applet = array(
+        'url' => $remote_url,
+        'needs_raphael' => false,
+    );
+    if (file_exists($file)) {
+        $cached_version = trim((string) ccpuz_get_contents($version_file));
+        // Keep serving Raphael for unversioned caches. Use a distinct URL
+        // when the applet changes so browsers fetch it before Raphael is dropped.
+        $applet = array(
+            'url' => add_query_arg('ccpuz_applet_ver', $cached_version !== '' ? $cached_version : 'legacy', $local_url),
+            'needs_raphael' => $cached_version === '' || version_compare($cached_version, CCPUZ_RAPHAEL_FREE_SINCE, '<'),
+        );
     }
 
-    // Refresh path (upload/save only): skip the download when the cache already
-    // matches the current plugin version.
-    $cached_version = $have_local ? trim((string) ccpuz_get_contents($version_file)) : '';
-    if ($have_local && $cached_version === CCPUZ_VERSION) {
+    // Display callers must never trigger a blocking remote fetch on a page view.
+    if (!$force_refresh || $cached_version === CCPUZ_VERSION) {
         if (defined('CCPUZ_DEBUG'))
-            ccpuz_log("<ccpuz_applet cache current ($cached_version) -> $local_url");
-        return $local_url;
+            ccpuz_log("<ccpuz_applet resolved -> " . $applet['url']);
+        return $applet;
     }
 
     if (defined('CCPUZ_DEBUG'))
@@ -71,7 +80,10 @@ function ccpuz_applet($force_refresh = false)
         if ($result !== false && $version_result !== false) {
             if (defined('CCPUZ_DEBUG'))
                 ccpuz_log("<ccpuz_applet refreshed -> $file");
-            return $local_url;
+            return array(
+                'url' => add_query_arg('ccpuz_applet_ver', CCPUZ_VERSION, $local_url),
+                'needs_raphael' => version_compare(CCPUZ_VERSION, CCPUZ_RAPHAEL_FREE_SINCE, '<'),
+            );
         }
         if (defined('CCPUZ_DEBUG'))
             ccpuz_log("ccpuz_applet ERROR: local write/version failed for $file");
@@ -81,14 +93,9 @@ function ccpuz_applet($force_refresh = false)
 
     // Download or write failed: reuse a stale local copy if we have one, else
     // let the browser load the remote applet directly.
-    if ($have_local) {
-        if (defined('CCPUZ_DEBUG'))
-            ccpuz_log("<ccpuz_applet reuse existing local -> $local_url");
-        return $local_url;
-    }
     if (defined('CCPUZ_DEBUG'))
-        ccpuz_log("<ccpuz_applet remote fallback -> $remote_url");
-    return $remote_url;
+        ccpuz_log("<ccpuz_applet fallback -> " . $applet['url']);
+    return $applet;
 }
 
 add_action('save_post', 'ccpuz_save_postdata');
